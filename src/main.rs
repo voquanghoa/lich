@@ -99,7 +99,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let now = chrono::Local::now().date_naive();
     let today = SolarDate::new(now.year(), now.month(), now.day());
-    let (mut config, warning) = Config::load();
+    let (config, warning) = Config::load();
     if let Some(warning) = warning {
         eprintln!("lich: {warning}");
     }
@@ -133,22 +133,9 @@ fn main() -> ExitCode {
         },
         // Không có tham số: chế độ tương tác, trừ khi có `-p` hoặc stdout không phải terminal.
         None if !cli.print && std::io::stdout().is_terminal() => {
-            let mut app = tui::App::new(opts, theme::all(), cals);
-            if config.auto_update()
-                && let Some(dir) = cache.clone()
-            {
-                let due: Vec<_> = app
-                    .calendars
-                    .list
-                    .iter()
-                    .filter(|c| c.enabled && c.is_remote() && calendars::is_due(&dir, &c.key))
-                    .cloned()
-                    .collect();
-                if !due.is_empty() {
-                    app.updates = Some(calendars::spawn_updates(due, dir));
-                }
-            }
-            return match tui::run(&mut app, &mut config) {
+            let mut app = tui::App::new(opts, theme::all(), cals, config, cache);
+            app.start_auto_updates();
+            return match tui::run(&mut app) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("lich: {error}");

@@ -9,7 +9,7 @@
 use std::io;
 use std::path::PathBuf;
 
-use toml_edit::{DocumentMut, value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 
 /// Thư mục cấu hình của app.
 pub fn config_dir() -> Option<PathBuf> {
@@ -84,6 +84,11 @@ impl Config {
         }
     }
 
+    /// Một cấu hình trống, không gắn với file nào (thay đổi chỉ có trong bộ nhớ).
+    pub fn in_memory() -> Self {
+        Self::empty(None)
+    }
+
     fn empty(path: Option<PathBuf>) -> Self {
         Config {
             path,
@@ -141,6 +146,71 @@ impl Config {
             .unwrap_or(true)
     }
 
+    /// Bật hoặc tắt lịch có sẵn `id` (danh sách `disabled_builtin`).
+    pub fn set_builtin_enabled(&mut self, id: &str, enabled: bool) -> io::Result<()> {
+        let mut ids = self.disabled_builtin();
+        ids.retain(|x| x != id);
+        if !enabled {
+            ids.push(id.to_string());
+        }
+        if ids.is_empty() {
+            self.doc.remove("disabled_builtin");
+        } else {
+            let array: Array = ids.iter().map(String::as_str).collect();
+            self.doc["disabled_builtin"] = value(array);
+        }
+        self.save()
+    }
+
+    fn user_tables(&mut self) -> Option<&mut ArrayOfTables> {
+        self.doc
+            .get_mut("calendars")
+            .and_then(|v| v.as_array_of_tables_mut())
+    }
+
+    /// Thêm một lịch người dùng vào cuối `[[calendars]]`.
+    pub fn add_user_calendar(&mut self, cal: &UserCalendar) -> io::Result<()> {
+        let mut table = Table::new();
+        table["name"] = value(cal.name.as_str());
+        table["source"] = value(cal.source.as_str());
+        if let Some(color) = &cal.color {
+            table["color"] = value(color.as_str());
+        }
+        table["enabled"] = value(cal.enabled);
+        match self.user_tables() {
+            Some(tables) => tables.push(table),
+            None => {
+                let mut tables = ArrayOfTables::new();
+                tables.push(table);
+                self.doc["calendars"] = Item::ArrayOfTables(tables);
+            }
+        }
+        self.save()
+    }
+
+    /// Bật hoặc tắt lịch người dùng có nguồn `source`.
+    pub fn set_user_enabled(&mut self, source: &str, enabled: bool) -> io::Result<()> {
+        if let Some(tables) = self.user_tables() {
+            for table in tables.iter_mut() {
+                if table.get("source").and_then(|v| v.as_str()) == Some(source) {
+                    table["enabled"] = value(enabled);
+                }
+            }
+        }
+        self.save()
+    }
+
+    /// Xóa lịch người dùng có nguồn `source`.
+    pub fn remove_user_calendar(&mut self, source: &str) -> io::Result<()> {
+        if let Some(tables) = self.user_tables() {
+            tables.retain(|t| t.get("source").and_then(|v| v.as_str()) != Some(source));
+            if tables.is_empty() {
+                self.doc.remove("calendars");
+            }
+        }
+        self.save()
+    }
+
     /// Lưu theme vào file.
     pub fn set_theme(&mut self, id: &str) -> io::Result<()> {
         self.doc["theme"] = value(id);
@@ -148,8 +218,14 @@ impl Config {
     }
 
     fn save(&self) -> io::Result<()> {
-        let Some(path) = self.path.as_ref().filter(|_| self.writable) else {
-            return Err(io::Error::other("không có file cấu hình để ghi"));
+        if !self.writable {
+            return Err(io::Error::other(
+                "file cấu hình không đọc được nên không ghi đè",
+            ));
+        }
+        // Không có thư mục cấu hình (ví dụ không có HOME): thay đổi chỉ có trong bộ nhớ.
+        let Some(path) = self.path.as_ref() else {
+            return Ok(());
         };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -170,6 +246,28 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_calendars() {
+        let mut config = Config::in_memory();
+        let cal = UserCalendar {
+            name: "Gia đình".into(),
+            source: "https://example.com/a.ics".into(),
+            color: Some("#e5c07b".into()),
+            enabled: true,
+        };
+        config.add_user_calendar(&cal).unwrap();
+        assert_eq!(config.user_calendars(), vec![cal.clone()]);
+        let _ = config.set_user_enabled(&cal.source, false);
+        assert!(!config.user_calendars()[0].enabled);
+        let _ = config.set_builtin_enabled("ngay-le", false);
+        let _ = config.set_builtin_enabled("thien-van", false);
+        let _ = config.set_builtin_enabled("ngay-le", true);
+        assert_eq!(config.disabled_builtin(), vec!["thien-van"]);
+        let _ = config.remove_user_calendar(&cal.source);
+        assert!(config.user_calendars().is_empty());
+        assert!(!config.doc.to_string().contains("calendars"));
+    }
 
     #[test]
     fn reads_calendars() {

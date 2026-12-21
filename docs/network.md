@@ -2,7 +2,12 @@
 
 App `lich` chỉ truy cập mạng để tải lịch ICS. Nó không gửi dữ liệu nào khác.
 
-- **Khi nào:** chỉ trong chế độ tương tác, trong nền, khi app khởi động. Mỗi lịch đang bật được tải nhiều nhất một lần mỗi 24 giờ. Chế độ in (`lich 202612`) không bao giờ truy cập mạng.
+- **Khi nào:** chỉ trong chế độ tương tác.
+  - Trong nền, khi app khởi động: mỗi lịch đang bật được tải nhiều nhất một lần mỗi 24 giờ.
+  - Khi người dùng bật lại một lịch mà cache đã cũ hơn 24 giờ.
+  - Khi người dùng bấm `r` hoặc `R` trong trang cấu hình lịch (`c`).
+  - Khi người dùng thêm một lịch có URL: app tải thử để kiểm tra.
+  - Chế độ in (`lich 202612`) không bao giờ truy cập mạng.
 - **Tắt:** đặt `auto_update = false` trong `config.toml`.
 - **Không có mạng:** app dùng bản cache và không báo lỗi.
 - **Yêu cầu:** một lệnh `GET` thường, header `User-Agent: lich/<phiên bản>`. App không gửi cookie hoặc thông tin đăng nhập.
@@ -17,6 +22,8 @@ Lịch có sẵn (khai báo trong `src/builtin_calendars.json`). Hai lịch dư�
 | Thiên văn | `calendar.google.com` (lịch công khai về sự kiện thiên văn) |
 
 Lịch người dùng: các URL trong `[[calendars]]` của `config.toml`.
+
+**URL bí mật.** Một số URL, ví dụ "địa chỉ bí mật ở định dạng iCal" của Google Calendar, cho quyền đọc toàn bộ lịch đó. App lưu URL trong `config.toml` và không bao giờ hiện URL đầy đủ: trang cấu hình lịch chỉ hiện tên lịch và tên host. Đừng commit hoặc chia sẻ `config.toml`.
 
 ## Cache
 
