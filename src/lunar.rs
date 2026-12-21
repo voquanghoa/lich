@@ -112,7 +112,7 @@ fn new_moon(k: i64) -> f64 {
 }
 
 /// Hoàng kinh của Mặt Trời (radian, 0..2π) tại thời điểm `jdn` (JD, UTC).
-fn sun_longitude(jdn: f64) -> f64 {
+pub(crate) fn sun_longitude(jdn: f64) -> f64 {
     let t = (jdn - 2_451_545.0) / 36_525.0;
     let t2 = t * t;
     let dr = PI / 180.0;
