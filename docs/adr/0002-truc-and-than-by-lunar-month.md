@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Trực và thần trực nhật tính theo tháng âm
