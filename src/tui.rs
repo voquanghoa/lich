@@ -1,6 +1,8 @@
 //! Chế độ tương tác: lưới tháng, khung chi tiết, bộ chọn theme, phím và chuột.
 
 use std::io;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{
@@ -13,6 +15,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
+use crate::calendars::{Calendars, UpdateResult};
 use crate::canchi;
 use crate::config::Config;
 use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
@@ -66,6 +69,9 @@ pub struct App {
     pub opts: PrintOptions,
     pub help: bool,
     pub quit: bool,
+    pub calendars: Calendars,
+    /// Kết quả tải lịch trong nền, nếu đang tải.
+    pub updates: Option<Receiver<UpdateResult>>,
     themes: Vec<Theme>,
     /// Theme đang dùng (hoặc đang xem trước), là chỉ số trong `themes`.
     theme: usize,
@@ -82,7 +88,7 @@ pub struct App {
 
 impl App {
     /// `opts.theme` phải là một trong `themes`.
-    pub fn new(opts: PrintOptions, themes: Vec<Theme>) -> Self {
+    pub fn new(opts: PrintOptions, themes: Vec<Theme>, calendars: Calendars) -> Self {
         let theme = themes
             .iter()
             .position(|t| t.id == opts.theme.id)
@@ -92,6 +98,8 @@ impl App {
             opts,
             help: false,
             quit: false,
+            calendars,
+            updates: None,
             themes,
             theme,
             picker: None,
@@ -102,6 +110,22 @@ impl App {
             hits: Vec::new(),
             detail_area: Rect::default(),
         }
+    }
+
+    /// Nhận các lịch đã tải xong trong nền. Trả về `true` khi có lịch mới.
+    pub fn receive_updates(&mut self) -> bool {
+        let Some(rx) = &self.updates else {
+            return false;
+        };
+        let mut changed = false;
+        while let Ok((key, result)) = rx.try_recv() {
+            // Tải thất bại (ví dụ không có mạng) thì giữ dữ liệu cũ, không báo lỗi.
+            if let Ok(text) = result {
+                self.calendars.set_text(&key, &text);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Theme đang dùng.
@@ -246,6 +270,11 @@ pub fn run(app: &mut App, config: &mut Config) -> io::Result<()> {
     let result: io::Result<()> = (|| {
         while !app.quit {
             terminal.draw(|frame| render(frame, app))?;
+            // Chờ phím hoặc chuột, nhưng vẫn kiểm tra lịch tải xong trong nền.
+            if !event::poll(Duration::from_millis(250))? {
+                app.receive_updates();
+                continue;
+            }
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
                     if let Some(action) = app.key_action(key) {
@@ -532,7 +561,12 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         };
         let leap = if lunar.leap { "n" } else { "" };
         let lunar_text = format!("{}/{}{leap}{mark}", lunar.day, lunar.month);
-        let base = weekday_style(st, date.weekday());
+        let base = if app.calendars.is_day_off(date) {
+            st.sunday
+        } else {
+            weekday_style(st, date.weekday())
+        };
+        let dots = app.calendars.dots(date);
         let cell_style = if date == app.selected {
             Some(st.selected)
         } else if date == app.opts.today {
@@ -553,10 +587,18 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
             Some(_) => (Style::new().add_modifier(Modifier::BOLD), Style::new()),
             None => (base.add_modifier(Modifier::BOLD), lunar_style),
         };
-        let lines = vec![
-            Line::styled(format!("{day:02}"), day_style),
-            Line::styled(lunar_text, lunar_style),
-        ];
+        let mut first = vec![Span::styled(format!("{day:02}"), day_style)];
+        if !dots.is_empty() {
+            first.push(Span::raw(" "));
+            for colour in &dots {
+                let style = match cell_style {
+                    Some(_) => Style::new(),
+                    None => Style::new().fg(colour.to_ratatui(app.opts.truecolor)),
+                };
+                first.push(Span::styled("•", style));
+            }
+        }
+        let lines = vec![Line::from(first), Line::styled(lunar_text, lunar_style)];
         let mut paragraph = Paragraph::new(lines).alignment(Alignment::Center);
         if let Some(style) = cell_style {
             paragraph = paragraph.style(style);
@@ -574,7 +616,7 @@ fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         color: false,
         ..app.opts.clone()
     };
-    let text = print::day(app.selected, &opts);
+    let text = print::day(app.selected, &opts, &app.calendars);
     let lines: Vec<Line> = text.lines().map(|l| Line::raw(l.to_string())).collect();
     app.detail_lines = lines.len() as u16;
     app.detail_area = area;
@@ -702,6 +744,7 @@ mod tests {
                 truecolor: true,
             },
             theme::all(),
+            Calendars::empty(),
         )
     }
 

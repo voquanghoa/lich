@@ -2,8 +2,12 @@
 
 use std::fmt::Write;
 
+use chrono::Datelike;
+
 use crate::almanac::{self, DayInfo, Rating};
+use crate::calendars::Calendars;
 use crate::colour::Colour;
+use crate::ics::Occurrence;
 use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
 use crate::theme::{Pair, Theme};
 
@@ -129,7 +133,13 @@ fn lunar_label(date: SolarDate) -> (String, bool) {
 }
 
 /// Lưới tháng `month`/`year`. `selected` được tô màu, nếu nằm trong tháng.
-pub fn month(year: i32, month: u32, selected: Option<SolarDate>, opts: &PrintOptions) -> String {
+pub fn month(
+    year: i32,
+    month: u32,
+    selected: Option<SolarDate>,
+    opts: &PrintOptions,
+    cals: &Calendars,
+) -> String {
     let mut out = String::new();
     let first = SolarDate::new(year, month, 1);
     let days = days_in_month(year, month);
@@ -198,6 +208,7 @@ pub fn month(year: i32, month: u32, selected: Option<SolarDate>, opts: &PrintOpt
                 let date = SolarDate::new(year, month, day as u32);
                 let (lunar, special) = lunar_label(date);
                 let weekday_role = match date.weekday() {
+                    _ if cals.is_day_off(date) => Some(Role::Sunday),
                     5 => Some(Role::Saturday),
                     6 => Some(Role::Sunday),
                     _ => None,
@@ -209,14 +220,19 @@ pub fn month(year: i32, month: u32, selected: Option<SolarDate>, opts: &PrintOpt
                 } else {
                     None
                 };
-                let day_text = center(&format!("{day:02}"), CELL);
+                let dots = cals.dots(date);
                 let lunar_text = center(&lunar, CELL);
                 let lunar_role = if special {
                     Some(Role::Special)
                 } else {
                     weekday_role
                 };
-                top.push_str(&paint(opts, cell_role.or(weekday_role), &day_text));
+                top.push_str(&day_cell(
+                    opts,
+                    day as u32,
+                    &dots,
+                    cell_role.or(weekday_role),
+                ));
                 bottom.push_str(&paint(opts, cell_role.or(lunar_role), &lunar_text));
             }
             top.push('│');
@@ -233,6 +249,34 @@ pub fn month(year: i32, month: u32, selected: Option<SolarDate>, opts: &PrintOpt
         paint(opts, Some(Role::Special), "✦")
     );
     out
+}
+
+/// Dòng trên của ô ngày: số ngày và nhiều nhất 3 chấm sự kiện, mỗi chấm theo màu lịch.
+fn day_cell(opts: &PrintOptions, day: u32, dots: &[Colour], role: Option<Role>) -> String {
+    let number = format!("{day:02}");
+    let len = number.len() + if dots.is_empty() { 0 } else { 1 + dots.len() };
+    let left = (CELL - len) / 2;
+    let right = CELL - len - left;
+    let mut text = " ".repeat(left);
+    let plain_dots = "•".repeat(dots.len());
+    let in_cell = matches!(role, Some(Role::Selected | Role::Today));
+    if !opts.color || in_cell {
+        if !dots.is_empty() {
+            text.push_str(&paint(opts, role, &format!("{number} {plain_dots}")));
+        } else {
+            text.push_str(&paint(opts, role, &number));
+        }
+    } else {
+        text.push_str(&paint(opts, role, &number));
+        if !dots.is_empty() {
+            text.push(' ');
+            for dot in dots {
+                text.push_str(&format!("\x1b[{}m•\x1b[0m", dot.sgr(false, opts.truecolor)));
+            }
+        }
+    }
+    text.push_str(&" ".repeat(right));
+    text
 }
 
 fn with_han(opts: &PrintOptions, vi: &str, han: &str) -> String {
@@ -260,7 +304,7 @@ fn list(items: &[&str]) -> String {
 }
 
 /// Chi tiết của một ngày.
-pub fn day(date: SolarDate, opts: &PrintOptions) -> String {
+pub fn day(date: SolarDate, opts: &PrintOptions, cals: &Calendars) -> String {
     let info: DayInfo = almanac::day_info(date);
     let mut out = String::new();
     let l = info.lunar;
@@ -355,7 +399,81 @@ pub fn day(date: SolarDate, opts: &PrintOptions) -> String {
             "Xem ngày theo quan niệm dân gian, chỉ để tham khảo."
         )
     );
+    write_events(&mut out, date, opts, cals);
     out
+}
+
+/// Ngày và giờ của một sự kiện, so với ngày `date` đang xem.
+fn event_time(date: SolarDate, event: &Occurrence) -> String {
+    let start = event.start;
+    if event.all_day {
+        let last = (event.end - chrono::Duration::days(1)).date();
+        if last > start.date() {
+            return format!("đến {}", last.format("%d/%m"));
+        }
+        return String::new();
+    }
+    let same_day = start.date() == event.end.date();
+    let starts_today = start.date().year() == date.year
+        && start.date().month() == date.month
+        && start.date().day() == date.day;
+    match (starts_today, same_day) {
+        (true, true) if event.end > start => {
+            format!("{}–{}", start.format("%H:%M"), event.end.format("%H:%M"))
+        }
+        (true, _) => start.format("%H:%M").to_string(),
+        (false, _) => format!("đến {}", event.end.format("%H:%M %d/%m")),
+    }
+}
+
+fn write_events(out: &mut String, date: SolarDate, opts: &PrintOptions, cals: &Calendars) {
+    let today = cals.on(date);
+    if !today.is_empty() {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "{}", paint(opts, Some(Role::Title), "Sự kiện"));
+        for entry in today {
+            let time = event_time(date, entry.event);
+            let time = if time.is_empty() {
+                time
+            } else {
+                format!("{time} ")
+            };
+            let _ = writeln!(
+                out,
+                "{} {time}{} {}",
+                dot(opts, entry.calendar.colour),
+                entry.event.summary,
+                paint(opts, Some(Role::Dim), &format!("· {}", entry.calendar.name)),
+            );
+        }
+    }
+    let until = crate::nav::add_months(date, 3);
+    let next = cals.upcoming(date, until, 5);
+    if !next.is_empty() {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "{}", paint(opts, Some(Role::Title), "Sự kiện sắp tới"));
+        for entry in next {
+            let start = entry.event.start.date();
+            let start_solar = SolarDate::new(start.year(), start.month(), start.day());
+            let days = start_solar.jd() - date.jd();
+            let _ = writeln!(
+                out,
+                "{} {} {} {}",
+                dot(opts, entry.calendar.colour),
+                start.format("%d/%m"),
+                entry.event.summary,
+                paint(opts, Some(Role::Dim), &format!("· còn {days} ngày")),
+            );
+        }
+    }
+}
+
+fn dot(opts: &PrintOptions, colour: Colour) -> String {
+    if opts.color {
+        format!("\x1b[{}m•\x1b[0m", colour.sgr(false, opts.truecolor))
+    } else {
+        "•".to_string()
+    }
 }
 
 #[cfg(test)]
@@ -375,7 +493,7 @@ mod tests {
 
     #[test]
     fn december_2026_grid() {
-        let text = month(2026, 12, None, &opts());
+        let text = month(2026, 12, None, &opts(), &Calendars::empty());
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines[0].contains("LỊCH ÂM DƯƠNG - THÁNG 12/2026"));
         assert!(lines[1].contains("Tháng 10–11 Âm lịch - Năm Bính Ngọ"));
@@ -403,7 +521,7 @@ mod tests {
             week_start: WeekStart::Sunday,
             ..opts()
         };
-        let text = month(2026, 12, None, &o);
+        let text = month(2026, 12, None, &o, &Calendars::empty());
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[3],
@@ -417,17 +535,17 @@ mod tests {
 
     #[test]
     fn color_only_when_asked() {
-        assert!(!month(2026, 12, None, &opts()).contains('\x1b'));
+        assert!(!month(2026, 12, None, &opts(), &Calendars::empty()).contains('\x1b'));
         let o = PrintOptions {
             color: true,
             ..opts()
         };
-        assert!(month(2026, 12, None, &o).contains("\x1b["));
+        assert!(month(2026, 12, None, &o, &Calendars::empty()).contains("\x1b["));
     }
 
     #[test]
     fn day_detail() {
-        let text = day(SolarDate::new(2026, 12, 21), &opts());
+        let text = day(SolarDate::new(2026, 12, 21), &opts(), &Calendars::empty());
         assert!(text.starts_with("Thứ Hai, 21/12/2026 — Âm lịch 13/11 năm Bính Ngọ"));
         assert!(text.contains("Hôm nay"));
         assert!(text.contains("Ngày Kỷ Tỵ 己巳 · tháng Canh Tý 庚子 · năm Bính Ngọ 丙午"));
@@ -442,9 +560,43 @@ mod tests {
             cjk: false,
             ..opts()
         };
-        let text = day(SolarDate::new(2026, 12, 22), &o);
+        let text = day(SolarDate::new(2026, 12, 22), &o, &Calendars::empty());
         assert!(text.contains("Còn 1 ngày nữa"));
         assert!(text.contains("Tiết khí: Đông chí (bắt đầu hôm nay)"));
         assert!(!text.contains("己"));
+    }
+
+    #[test]
+    fn events_in_grid_and_detail() {
+        use crate::calendars::CalendarInfo;
+        let dir = std::env::temp_dir().join(format!("lich-print-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("le.ics");
+        std::fs::write(
+            &file,
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;VALUE=DATE:20261224\r\n\
+SUMMARY:Đêm Giáng sinh\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\n\
+DTSTART:20261221T090000\r\nDTEND:20261221T103000\r\nSUMMARY:Họp\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        )
+        .unwrap();
+        let cals = Calendars::load(
+            vec![CalendarInfo {
+                key: "le".into(),
+                name: "Ngày lễ".into(),
+                source: file.to_string_lossy().into_owned(),
+                colour: Colour::Ansi(1),
+                day_off: true,
+                builtin: true,
+                enabled: true,
+            }],
+            None,
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let grid = month(2026, 12, None, &opts(), &cals);
+        assert!(grid.contains("│ 24 •  │"));
+        let text = day(SolarDate::new(2026, 12, 21), &opts(), &cals);
+        assert!(text.contains("Sự kiện\n• 09:00–10:30 Họp · Ngày lễ"));
+        assert!(text.contains("Sự kiện sắp tới\n• 24/12 Đêm Giáng sinh · còn 3 ngày"));
     }
 }

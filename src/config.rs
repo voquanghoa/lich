@@ -27,6 +27,16 @@ pub fn config_dir() -> Option<PathBuf> {
     Some(base.join("lich"))
 }
 
+/// Một lịch người dùng trong `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserCalendar {
+    pub name: String,
+    /// URL `http(s)://` hoặc đường dẫn file `.ics`.
+    pub source: String,
+    pub color: Option<String>,
+    pub enabled: bool,
+}
+
 /// Nội dung của `config.toml`.
 pub struct Config {
     path: Option<PathBuf>,
@@ -87,6 +97,50 @@ impl Config {
         self.doc.get("theme")?.as_str()
     }
 
+    /// `id` của các lịch có sẵn mà người dùng đã tắt.
+    pub fn disabled_builtin(&self) -> Vec<String> {
+        self.doc
+            .get("disabled_builtin")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Các lịch người dùng trong `[[calendars]]`, theo thứ tự trong file.
+    pub fn user_calendars(&self) -> Vec<UserCalendar> {
+        let Some(tables) = self
+            .doc
+            .get("calendars")
+            .and_then(|v| v.as_array_of_tables())
+        else {
+            return Vec::new();
+        };
+        tables
+            .iter()
+            .filter_map(|t| {
+                let text = |k: &str| t.get(k).and_then(|v| v.as_str()).map(String::from);
+                Some(UserCalendar {
+                    name: text("name").unwrap_or_default(),
+                    source: text("source")?,
+                    color: text("color"),
+                    enabled: t.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true),
+                })
+            })
+            .collect()
+    }
+
+    /// Tự cập nhật lịch trong nền (mặc định: bật).
+    pub fn auto_update(&self) -> bool {
+        self.doc
+            .get("auto_update")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+    }
+
     /// Lưu theme vào file.
     pub fn set_theme(&mut self, id: &str) -> io::Result<()> {
         self.doc["theme"] = value(id);
@@ -116,6 +170,21 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_calendars() {
+        let config = Config::at(
+            PathBuf::from("x"),
+            "disabled_builtin = [\"thien-van\"]\nauto_update = false\n\n[[calendars]]\nname = \"Gia đình\"\nsource = \"https://example.com/a.ics\"\ncolor = \"#e5c07b\"\n\n[[calendars]]\nsource = \"/tmp/b.ics\"\nenabled = false\n",
+        );
+        assert_eq!(config.disabled_builtin(), vec!["thien-van"]);
+        assert!(!config.auto_update());
+        let cals = config.user_calendars();
+        assert_eq!(cals.len(), 2);
+        assert_eq!(cals[0].name, "Gia đình");
+        assert_eq!(cals[0].color.as_deref(), Some("#e5c07b"));
+        assert!(cals[0].enabled && !cals[1].enabled);
+    }
 
     #[test]
     fn keeps_comments_when_saving_theme() {
