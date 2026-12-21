@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use chrono::Datelike;
 use clap::Parser;
 
+use lich::calendars::{self, Calendars};
 use lich::colour::truecolor_supported;
 use lich::config::Config;
 use lich::lunar::{MAX_YEAR, MIN_YEAR, SolarDate};
@@ -118,6 +119,10 @@ fn main() -> ExitCode {
         truecolor: truecolor_supported(),
     };
 
+    // Lịch: đọc từ file cục bộ, cache hoặc bản nhúng. Chế độ in không truy cập mạng.
+    let cache = calendars::cache_dir().and_then(|base| calendars::prepare_cache(&base).ok());
+    let cals = Calendars::load(calendars::configured(&config), cache.as_deref());
+
     let target = match cli.date.as_deref() {
         Some(text) => match parse_target(text) {
             Ok(target) => target,
@@ -128,7 +133,21 @@ fn main() -> ExitCode {
         },
         // Không có tham số: chế độ tương tác, trừ khi có `-p` hoặc stdout không phải terminal.
         None if !cli.print && std::io::stdout().is_terminal() => {
-            let mut app = tui::App::new(opts, theme::all());
+            let mut app = tui::App::new(opts, theme::all(), cals);
+            if config.auto_update()
+                && let Some(dir) = cache.clone()
+            {
+                let due: Vec<_> = app
+                    .calendars
+                    .list
+                    .iter()
+                    .filter(|c| c.enabled && c.is_remote() && calendars::is_due(&dir, &c.key))
+                    .cloned()
+                    .collect();
+                if !due.is_empty() {
+                    app.updates = Some(calendars::spawn_updates(due, dir));
+                }
+            }
             return match tui::run(&mut app, &mut config) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
@@ -141,11 +160,16 @@ fn main() -> ExitCode {
     };
 
     match target {
-        Target::Month(year, month) => print!("{}", print::month(year, month, None, &opts)),
+        Target::Month(year, month) => {
+            print!("{}", print::month(year, month, None, &opts, &cals))
+        }
         Target::Day(date) => {
-            print!("{}", print::month(date.year, date.month, Some(date), &opts));
+            print!(
+                "{}",
+                print::month(date.year, date.month, Some(date), &opts, &cals)
+            );
             println!();
-            print!("{}", print::day(date, &opts));
+            print!("{}", print::day(date, &opts, &cals));
         }
     }
     ExitCode::SUCCESS

@@ -1,0 +1,20 @@
+[
+  {
+    "id": "ngay-le",
+    "name": "Ngày lễ",
+    "description": "Ngày lễ ở Việt Nam (Google Calendar, tạm dùng để thử nghiệm)",
+    "url": "https://calendar.google.com/calendar/ical/vi.vietnamese%23holiday%40group.v.calendar.google.com/public/basic.ics",
+    "enabled_by_default": true,
+    "color": "#e06c75",
+    "day_off": true
+  },
+  {
+    "id": "thien-van",
+    "name": "Thiên văn",
+    "description": "Sự kiện thiên văn (Google Calendar, tạm dùng để thử nghiệm)",
+    "url": "https://calendar.google.com/calendar/ical/og843telboldv2hh38hrcv2cdk%40group.calendar.google.com/public/basic.ics",
+    "enabled_by_default": true,
+    "color": "#61afef",
+    "day_off": false
+  }
+]
