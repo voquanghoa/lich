@@ -82,7 +82,7 @@ fn paint(opts: &PrintOptions, role: Option<Role>, text: &str) -> String {
 
 const CELL: usize = 7;
 const WEEKDAY_SHORT: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
-const WEEKDAY_LONG: [&str; 7] = [
+pub(crate) const WEEKDAY_LONG: [&str; 7] = [
     "Thứ Hai",
     "Thứ Ba",
     "Thứ Tư",
@@ -279,7 +279,7 @@ fn day_cell(opts: &PrintOptions, day: u32, dots: &[Colour], role: Option<Role>) 
     text
 }
 
-fn with_han(opts: &PrintOptions, vi: &str, han: &str) -> String {
+pub(crate) fn with_han(opts: &PrintOptions, vi: &str, han: &str) -> String {
     if opts.cjk {
         format!("{vi} {han}")
     } else {
@@ -287,7 +287,7 @@ fn with_han(opts: &PrintOptions, vi: &str, han: &str) -> String {
     }
 }
 
-fn rating_word(rating: Rating) -> &'static str {
+pub(crate) fn rating_word(rating: Rating) -> &'static str {
     match rating {
         Rating::Tot => "tốt",
         Rating::Binh => "bình",
@@ -295,7 +295,7 @@ fn rating_word(rating: Rating) -> &'static str {
     }
 }
 
-fn list(items: &[&str]) -> String {
+pub(crate) fn list(items: &[&str]) -> String {
     if items.is_empty() {
         "—".to_string()
     } else {
@@ -404,7 +404,7 @@ pub fn day(date: SolarDate, opts: &PrintOptions, cals: &Calendars) -> String {
 }
 
 /// Ngày và giờ của một sự kiện, so với ngày `date` đang xem.
-fn event_time(date: SolarDate, event: &Occurrence) -> String {
+pub(crate) fn event_time(date: SolarDate, event: &Occurrence) -> String {
     let start = event.start;
     if event.all_day {
         let last = (event.end - chrono::Duration::days(1)).date();
