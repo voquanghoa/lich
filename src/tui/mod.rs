@@ -488,24 +488,19 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         render_events(frame, app, &st, events);
         render_detail(frame, app, &st, right, false);
     } else {
-        // Màn hình hẹp: chừa ít nhất 12 dòng cho khung chi tiết.
-        let cell_height = if body.height >= grid_height(weeks, 3) + 12 {
-            3
+        // Màn hình hẹp: khung chi tiết ở dưới, và bảng phủ hết chiều rộng.
+        // Đủ chỗ thì có đường kẻ giữa các tuần và chừa ít nhất 12 dòng cho
+        // khung chi tiết. Khung chi tiết cần ít nhất 5 dòng; không đủ thì bỏ
+        // khung đó, và bảng kéo dài tới đáy.
+        let grid_rows = if body.height >= grid_height(weeks, 3) + 12 {
+            grid_height(weeks, 3)
+        } else if body.height >= grid_height(weeks, 2) + DETAIL_MIN_HEIGHT {
+            grid_height(weeks, 2)
         } else {
-            2
+            body.height
         };
-        let cell_width = (body.width.saturating_sub(2) / 7).clamp(7, 12);
-        let [grid, detail] = Layout::vertical([
-            Constraint::Length(grid_height(weeks, cell_height)),
-            Constraint::Min(0),
-        ])
-        .areas(body);
-        let [_, grid, _] = Layout::horizontal([
-            Constraint::Min(0),
-            Constraint::Length(cell_width * 7 + 1),
-            Constraint::Min(0),
-        ])
-        .areas(grid);
+        let [grid, detail] =
+            Layout::vertical([Constraint::Length(grid_rows), Constraint::Min(0)]).areas(body);
         render_grid(frame, app, &st, grid);
         render_detail(frame, app, &st, detail, true);
     }
@@ -618,6 +613,8 @@ fn column(weekday: u8, start: WeekStart) -> u16 {
 
 /// Chiều cao nhỏ nhất của khung "Sự kiện".
 const EVENTS_MIN_HEIGHT: u16 = 5;
+/// Chiều cao nhỏ nhất của khung "Chi tiết" khi nó ở dưới bảng.
+const DETAIL_MIN_HEIGHT: u16 = 5;
 
 /// Chiều cao khung lịch tháng: viền trên, một dòng trống, hàng điều hướng, một dòng trống, đường kẻ, hàng thứ,
 /// đường kẻ, các tuần (mỗi tuần 2 dòng), viền dưới. `cell_height` 3: có đường
@@ -645,11 +642,10 @@ fn weekday_style(st: &Styles, weekday: u8) -> Style {
 }
 
 /// Một đường kẻ ngang của bảng: `left`, rồi 7 ô nối bằng `mid`, rồi `right`.
-fn grid_rule(left: char, fill: char, mid: char, right: char, cell: u16) -> String {
-    let fill = fill.to_string().repeat(cell as usize);
+fn grid_rule(left: char, fill: char, mid: char, right: char, widths: &[u16; 7]) -> String {
     let mut line = String::from(left);
-    for i in 0..7 {
-        line.push_str(&fill);
+    for (i, w) in widths.iter().enumerate() {
+        line.push_str(&fill.to_string().repeat(*w as usize));
         line.push(if i < 6 { mid } else { right });
     }
     line
@@ -660,8 +656,16 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let start = app.opts.week_start;
     let (year, month) = (app.selected.year, app.selected.month);
     let weeks = week_count(app.selected, start);
-    // Mỗi ô rộng `cell` cột, cộng một cột cho đường kẻ dọc.
-    let cell = (area.width.saturating_sub(1) / 7).saturating_sub(1);
+    // Bảng phủ hết chiều rộng: 8 đường kẻ dọc, phần còn lại chia cho 7 cột;
+    // cột dư chia cho các cột đầu.
+    let inner = area.width.saturating_sub(8);
+    let cell = inner / 7;
+    let widths: [u16; 7] = std::array::from_fn(|c| cell + u16::from((c as u16) < inner % 7));
+    // Cột `c` bắt đầu ở `xs[c] + 1`; `xs[c]` là đường kẻ bên trái của nó.
+    let mut xs = [area.x; 8];
+    for c in 0..7 {
+        xs[c + 1] = xs[c] + widths[c] + 1;
+    }
     // Thiếu chỗ thì bỏ hai dòng trống quanh hàng điều hướng.
     let spaced = area.height >= grid_height(weeks, 2);
     if cell < 5 || area.height + 2 < grid_height(weeks, 2) {
@@ -676,13 +680,13 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let per_week = (avail - separators) / weeks;
     let extra = (avail - separators) % weeks;
     let week_height = |week: u16| per_week + u16::from(week < extra);
-    let width = (cell + 1) * 7 + 1;
-    let x0 = area.x + (area.width - width) / 2;
+    let width = xs[7] - area.x + 1;
+    let x0 = area.x;
     let buf = frame.buffer_mut();
     let mut y = area.y;
     // Viền ngoài là đường đôi, đường kẻ bên trong là đường đơn.
     let mut rule = |y: u16, l: char, f: char, m: char, r: char| {
-        buf.set_string(x0, y, grid_rule(l, f, m, r, cell), st.border);
+        buf.set_string(x0, y, grid_rule(l, f, m, r, &widths), st.border);
     };
 
     // Viền trên và hàng điều hướng (không chia cột).
@@ -732,7 +736,7 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         }
         for col in 0..=7u16 {
             let line = if col == 0 || col == 7 { "║" } else { "│" };
-            buf.set_string(x0 + col * (cell + 1), row, line, st.border);
+            buf.set_string(xs[col as usize], row, line, st.border);
         }
     }
     render_nav(frame, app, st, Rect::new(x0 + 1, nav_y, width - 2, 1));
@@ -742,7 +746,7 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
             WeekStart::Monday => col as u8,
             WeekStart::Sunday => ((col + 6) % 7) as u8,
         };
-        let rect = Rect::new(x0 + 1 + col * (cell + 1), header_y, cell, 1);
+        let rect = Rect::new(xs[col as usize] + 1, header_y, widths[col as usize], 1);
         let style = weekday_style(st, weekday).add_modifier(Modifier::BOLD);
         frame.render_widget(
             Paragraph::new(NAMES[weekday as usize])
@@ -758,9 +762,9 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         let index = offset + day as u16 - 1;
         let (row, col) = (index / 7, index % 7);
         let rect = Rect::new(
-            x0 + 1 + col * (cell + 1),
+            xs[col as usize] + 1,
             week_top[row as usize],
-            cell,
+            widths[col as usize],
             week_height(row),
         );
         render_day_cell(frame, app, st, rect, date);
@@ -1395,6 +1399,31 @@ mod tests {
                     .rposition(|l| l.trim_end().ends_with("╝│"))
                     .unwrap();
                 assert_eq!(left, right, "cao {height}, ngày {date:?}\n{screen}");
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_layout_fills_width_and_height() {
+        for width in MIN_WIDTH..SIDE_BY_SIDE_WIDTH {
+            for height in [MIN_HEIGHT, 26, 40] {
+                let mut app = app();
+                app.selected = SolarDate::new(2026, 8, 15);
+                let screen = draw(&mut app, width, height);
+                let lines: Vec<&str> = screen.lines().collect();
+                // Bảng nằm sát hai cạnh của khung ngoài.
+                let top = lines.iter().find(|l| l.contains("Lịch âm dương")).unwrap();
+                let inside: String = top.chars().skip(1).take(width as usize - 2).collect();
+                assert!(
+                    inside.starts_with('╔') && inside.ends_with('╗'),
+                    "rộng {width}, cao {height}\n{screen}"
+                );
+                // Khung cuối cùng (bảng hoặc chi tiết) chạm đáy, ngay trên hàng nút.
+                let last_box = lines[height as usize - 3];
+                assert!(
+                    last_box.chars().nth(1) == Some('╚'),
+                    "rộng {width}, cao {height}\n{screen}"
+                );
             }
         }
     }
