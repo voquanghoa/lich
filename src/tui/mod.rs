@@ -1,7 +1,10 @@
 //! Chế độ tương tác: lưới tháng, khung chi tiết, bộ chọn theme, phím và chuột.
 
+mod calendar_page;
+
 use std::io;
-use std::sync::mpsc::Receiver;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use ratatui::Frame;
@@ -14,6 +17,9 @@ use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+
+pub use calendar_page::CalendarAction;
+use calendar_page::CalendarPage;
 
 use crate::calendars::{Calendars, UpdateResult};
 use crate::canchi;
@@ -49,6 +55,8 @@ pub enum Action {
     PickerPick(usize),
     /// Áp dụng và lưu theme đang xem trước.
     PickerApply,
+    OpenCalendars,
+    Calendar(CalendarAction),
     /// `Esc`: đóng màn hình phụ, hoặc thoát nếu không có màn hình phụ.
     Close,
     Quit,
@@ -70,14 +78,18 @@ pub struct App {
     pub help: bool,
     pub quit: bool,
     pub calendars: Calendars,
-    /// Kết quả tải lịch trong nền, nếu đang tải.
-    pub updates: Option<Receiver<UpdateResult>>,
+    pub config: Config,
+    /// Thư mục cache lịch, nếu có.
+    pub cache: Option<PathBuf>,
+    /// Các đợt tải lịch đang chạy trong nền.
+    updates: Vec<Receiver<UpdateResult>>,
+    /// Khóa các lịch đang tải theo yêu cầu của người dùng (`r`, `R`).
+    manual: Vec<String>,
+    page: Option<CalendarPage>,
     themes: Vec<Theme>,
     /// Theme đang dùng (hoặc đang xem trước), là chỉ số trong `themes`.
     theme: usize,
     picker: Option<Picker>,
-    /// Theme cần lưu vào config, sau khi người dùng áp dụng trong bộ chọn.
-    pub pending_save: Option<&'static str>,
     detail_scroll: u16,
     detail_lines: u16,
     hover: Option<Position>,
@@ -88,7 +100,13 @@ pub struct App {
 
 impl App {
     /// `opts.theme` phải là một trong `themes`.
-    pub fn new(opts: PrintOptions, themes: Vec<Theme>, calendars: Calendars) -> Self {
+    pub fn new(
+        opts: PrintOptions,
+        themes: Vec<Theme>,
+        calendars: Calendars,
+        config: Config,
+        cache: Option<PathBuf>,
+    ) -> Self {
         let theme = themes
             .iter()
             .position(|t| t.id == opts.theme.id)
@@ -99,11 +117,14 @@ impl App {
             help: false,
             quit: false,
             calendars,
-            updates: None,
+            config,
+            cache,
+            updates: Vec::new(),
+            manual: Vec::new(),
+            page: None,
             themes,
             theme,
             picker: None,
-            pending_save: None,
             detail_scroll: 0,
             detail_lines: 0,
             hover: None,
@@ -112,20 +133,44 @@ impl App {
         }
     }
 
-    /// Nhận các lịch đã tải xong trong nền. Trả về `true` khi có lịch mới.
-    pub fn receive_updates(&mut self) -> bool {
-        let Some(rx) = &self.updates else {
-            return false;
-        };
-        let mut changed = false;
-        while let Ok((key, result)) = rx.try_recv() {
-            // Tải thất bại (ví dụ không có mạng) thì giữ dữ liệu cũ, không báo lỗi.
-            if let Ok(text) = result {
-                self.calendars.set_text(&key, &text);
-                changed = true;
-            }
+    /// Tải trong nền các lịch đang bật mà cache đã cũ (nếu tự cập nhật đang bật).
+    pub fn start_auto_updates(&mut self) {
+        if !self.config.auto_update() {
+            return;
         }
-        changed
+        let Some(dir) = self.cache.clone() else {
+            return;
+        };
+        let due: Vec<_> = self
+            .calendars
+            .list
+            .iter()
+            .filter(|c| c.enabled && crate::calendars::is_due(&dir, &c.key))
+            .cloned()
+            .collect();
+        self.update_calendars(due, false);
+    }
+
+    /// Nhận các lịch đã tải xong trong nền và kết quả của form thêm lịch.
+    pub fn receive_updates(&mut self) {
+        let mut results = Vec::new();
+        self.updates.retain(|rx| {
+            loop {
+                match rx.try_recv() {
+                    Ok(result) => results.push(result),
+                    Err(mpsc::TryRecvError::Empty) => break true,
+                    Err(mpsc::TryRecvError::Disconnected) => break false,
+                }
+            }
+        });
+        for (key, result) in results {
+            // Tải thất bại (ví dụ không có mạng) thì giữ dữ liệu cũ; chỉ báo khi tải thủ công.
+            if let Ok(text) = &result {
+                self.calendars.set_text(&key, text);
+            }
+            self.report_update(&key, &result);
+        }
+        self.receive_form();
     }
 
     /// Theme đang dùng.
@@ -167,12 +212,19 @@ impl App {
             Action::PickerPick(index) => self.set_theme(index),
             Action::PickerApply => {
                 if self.picker.take().is_some() {
-                    self.pending_save = Some(self.theme().id);
+                    // Lưu thất bại thì theme vẫn dùng được cho lần chạy này.
+                    let _ = self.config.set_theme(self.theme().id);
                 }
             }
+            Action::OpenCalendars => {
+                self.help = false;
+                self.page = Some(CalendarPage::default());
+            }
+            Action::Calendar(action) => self.apply_calendar(action),
             Action::Close => {
                 if let Some(picker) = self.picker.take() {
                     self.set_theme(picker.original);
+                } else if self.close_calendar_layer() {
                 } else if self.help {
                     self.help = false;
                 } else {
@@ -197,6 +249,9 @@ impl App {
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
         }
+        if let Some(page) = &self.page {
+            return self.calendar_key(page, key);
+        }
         if self.picker.is_some() {
             return match key.code {
                 KeyCode::Up | KeyCode::Char('k') => Some(Action::PickerMove(-1)),
@@ -220,6 +275,7 @@ impl App {
             KeyCode::Home | KeyCode::Char('.') => Action::Today,
             KeyCode::Char('?') => Action::ToggleHelp,
             KeyCode::Char('t' | 'T') => Action::OpenPicker,
+            KeyCode::Char('c') => Action::OpenCalendars,
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Esc => Action::Close,
             _ => return None,
@@ -229,6 +285,14 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
+        if self.page.is_some() {
+            return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
+                MouseEventKind::ScrollUp => Some(Action::Calendar(CalendarAction::Cursor(-1))),
+                MouseEventKind::ScrollDown => Some(Action::Calendar(CalendarAction::Cursor(1))),
+                _ => None,
+            };
+        }
         if self.picker.is_some() {
             return match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
@@ -263,8 +327,7 @@ impl App {
 }
 
 /// Chạy chế độ tương tác cho đến khi người dùng thoát.
-/// Theme được áp dụng trong bộ chọn được lưu vào `config`.
-pub fn run(app: &mut App, config: &mut Config) -> io::Result<()> {
+pub fn run(app: &mut App) -> io::Result<()> {
     let mut terminal = ratatui::init();
     execute!(io::stdout(), EnableMouseCapture)?;
     let result: io::Result<()> = (|| {
@@ -290,10 +353,7 @@ pub fn run(app: &mut App, config: &mut Config) -> io::Result<()> {
                 }
                 _ => {}
             }
-            if let Some(id) = app.pending_save.take() {
-                // Lưu thất bại thì theme vẫn dùng được cho lần chạy này.
-                let _ = config.set_theme(id);
-            }
+            app.receive_updates();
         }
         Ok(())
     })();
@@ -400,9 +460,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 
     let hints = if footer.width >= 100 {
-        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · t theme · ? trợ giúp · q thoát"
+        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · c lịch · t theme · ? trợ giúp · q thoát"
     } else {
-        "t theme · ? trợ giúp · q thoát"
+        "c lịch · t theme · ? trợ giúp · q thoát"
     };
     frame.render_widget(
         Paragraph::new(hints)
@@ -418,6 +478,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         // Bộ chọn theme nhận mọi cú bấm.
         app.hits.clear();
         render_picker(frame, app, &st, area);
+    }
+    if app.page.is_some() {
+        // Trang cấu hình lịch nhận mọi cú bấm.
+        app.hits.clear();
+        calendar_page::render(frame, app, &st, area);
     }
 }
 
@@ -479,6 +544,7 @@ fn render_buttons(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         (" Hôm nay ", Action::Today),
         (" Tháng › ", Action::Months(1)),
         (" Năm » ", Action::Years(1)),
+        (" Lịch ", Action::OpenCalendars),
         (" Theme ", Action::OpenPicker),
     ]
     .map(|(label, action)| (label.to_string(), action, false));
@@ -654,6 +720,7 @@ fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
         ("Shift+← →", "năm trước / năm sau"),
         ("Home, .", "về hôm nay"),
         ("t", "chọn theme"),
+        ("c", "cấu hình lịch"),
         ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
         ("?", "đóng trợ giúp"),
         ("q, Esc", "thoát"),
@@ -745,6 +812,8 @@ mod tests {
             },
             theme::all(),
             Calendars::empty(),
+            Config::in_memory(),
+            None,
         )
     }
 
@@ -840,14 +909,14 @@ mod tests {
         assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
         press(&mut app, KeyCode::Esc, none);
         assert_eq!(app.theme().id, "parallax");
-        assert!(!app.quit && app.pending_save.is_none());
+        assert!(!app.quit && app.config.theme().is_none());
 
         // Enter áp dụng và yêu cầu lưu.
         press(&mut app, KeyCode::Char('T'), none);
         press(&mut app, KeyCode::Up, none);
         press(&mut app, KeyCode::Enter, none);
         assert_eq!(app.theme().id, "nord");
-        assert_eq!(app.pending_save, Some("nord"));
+        assert_eq!(app.config.theme(), Some("nord"));
         assert_eq!(app.opts.theme.id, "nord");
     }
 
@@ -865,7 +934,7 @@ mod tests {
         assert_eq!(app.theme().id, "acid");
         draw(&mut app, 120, 40);
         click(&mut app, Action::PickerApply);
-        assert_eq!(app.pending_save, Some("acid"));
+        assert_eq!(app.config.theme(), Some("acid"));
     }
 
     #[test]
@@ -907,5 +976,118 @@ mod tests {
             app.apply(Action::PickerPick(index));
             draw(&mut app, 100, 30);
         }
+    }
+
+    fn app_with_calendars() -> App {
+        let config = Config::in_memory();
+        let list = crate::calendars::configured(&config);
+        let mut app = app();
+        app.calendars = Calendars::load(list, None);
+        app.config = config;
+        app
+    }
+
+    fn type_text(app: &mut App, text: &str) {
+        for c in text.chars() {
+            press(app, KeyCode::Char(c), KeyModifiers::NONE);
+        }
+    }
+
+    #[test]
+    fn calendar_page_toggle_add_delete() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_calendars();
+        let builtins = app.calendars.list.len();
+        press(&mut app, KeyCode::Char('c'), none);
+        let screen = draw(&mut app, 100, 30);
+        assert!(screen.contains("Có sẵn") && screen.contains("Của bạn"));
+        assert!(screen.contains("Ngày lễ"));
+        assert!(screen.contains("chưa tải · calendar.google.com"));
+
+        // Tắt rồi bật lại lịch có sẵn đầu tiên.
+        press(&mut app, KeyCode::Char(' '), none);
+        assert_eq!(app.config.disabled_builtin(), vec!["ngay-le"]);
+        assert!(!app.calendars.list[0].enabled);
+        press(&mut app, KeyCode::Char(' '), none);
+        assert!(app.config.disabled_builtin().is_empty());
+
+        // Thêm một lịch từ file.
+        let dir = std::env::temp_dir().join(format!("lich-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("gia-dinh.ics");
+        std::fs::write(
+            &file,
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;VALUE=DATE:20261224\r\nSUMMARY:Tiệc\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        )
+        .unwrap();
+        press(&mut app, KeyCode::Char('a'), none);
+        press(&mut app, KeyCode::Enter, none);
+        let screen = draw(&mut app, 100, 30);
+        assert!(screen.contains("Cần URL hoặc đường dẫn file"));
+        type_text(&mut app, "Gia đình");
+        press(&mut app, KeyCode::Tab, none);
+        type_text(&mut app, file.to_str().unwrap());
+        press(&mut app, KeyCode::Enter, none);
+        for _ in 0..200 {
+            app.receive_updates();
+            if app.calendars.list.len() > builtins {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(app.calendars.list.len(), builtins + 1);
+        let user = &app.config.user_calendars()[0];
+        assert_eq!(user.name, "Gia đình");
+        assert!(user.color.is_some());
+        assert_eq!(app.calendars.on(SolarDate::new(2026, 12, 24)).len(), 1);
+        let screen = draw(&mut app, 100, 30);
+        assert!(
+            screen.contains("Đã đọc 1 sự kiện từ 'Gia đình'"),
+            "{screen}"
+        );
+
+        // Không xóa được lịch có sẵn; xóa được lịch người dùng sau khi xác nhận.
+        app.apply(Action::Calendar(CalendarAction::Cursor(-99)));
+        press(&mut app, KeyCode::Char('d'), none);
+        assert_eq!(app.calendars.list.len(), builtins + 1);
+        app.apply(Action::Calendar(CalendarAction::Cursor(99)));
+        press(&mut app, KeyCode::Char('d'), none);
+        press(&mut app, KeyCode::Char('n'), none);
+        assert_eq!(app.calendars.list.len(), builtins + 1);
+        press(&mut app, KeyCode::Char('d'), none);
+        press(&mut app, KeyCode::Char('y'), none);
+        assert_eq!(app.calendars.list.len(), builtins);
+        assert!(app.config.user_calendars().is_empty());
+
+        // Esc đóng trang, Esc lần nữa thoát.
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.page.is_none() && !app.quit);
+    }
+
+    #[test]
+    fn form_rejects_bad_colour_and_duplicates() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_calendars();
+        let existing = app.calendars.list[0].source.clone();
+        press(&mut app, KeyCode::Char('c'), none);
+        press(&mut app, KeyCode::Char('a'), none);
+        press(&mut app, KeyCode::Tab, none);
+        type_text(&mut app, &existing);
+        press(&mut app, KeyCode::Enter, none);
+        let screen = draw(&mut app, 100, 30);
+        assert!(screen.contains("Lịch này đã có"), "{screen}");
+        press(&mut app, KeyCode::Tab, none);
+        type_text(&mut app, "xanh");
+        press(&mut app, KeyCode::Backspace, none);
+        press(&mut app, KeyCode::Tab, none);
+        press(&mut app, KeyCode::Tab, none);
+        type_text(&mut app, "x");
+        press(&mut app, KeyCode::Enter, none);
+        // Nguồn giờ khác (thêm "x"), nhưng màu "xan" không hợp lệ.
+        assert!(draw(&mut app, 100, 30).contains("Màu không hợp lệ"));
+        // Esc chỉ đóng form.
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.page.is_some());
     }
 }

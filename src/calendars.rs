@@ -83,6 +83,11 @@ impl CalendarInfo {
             .unwrap_or_default()
     }
 
+    /// `id` của lịch có sẵn.
+    pub fn builtin_id(&self) -> Option<&str> {
+        self.key.strip_prefix("builtin-")
+    }
+
     fn embedded(&self) -> Option<&'static str> {
         let id = self.key.strip_prefix("builtin-")?;
         EMBEDDED
@@ -123,7 +128,7 @@ pub fn configured(config: &Config) -> Vec<CalendarInfo> {
             .map(Colour::parse)
             .unwrap_or_else(|| Colour::parse(USER_PALETTE[i % USER_PALETTE.len()]));
         list.push(CalendarInfo {
-            key: format!("user-{:016x}", fnv1a(&user.source)),
+            key: user_key(&user.source),
             name: if user.name.is_empty() {
                 user.source.clone()
             } else {
@@ -226,6 +231,42 @@ pub fn fetch(url: &str) -> Result<String, String> {
         .map_err(|e| format!("Không đọc được nội dung ({e})"))?;
     ics::parse(&text)?;
     Ok(text)
+}
+
+/// Đọc thử một nguồn lịch (URL hoặc file) cho form thêm lịch.
+/// Trả về nội dung và số sự kiện.
+pub fn check_source(source: &str) -> Result<(String, usize), String> {
+    let text = if source.starts_with("https://") || source.starts_with("http://") {
+        fetch(source)?
+    } else {
+        std::fs::read_to_string(source).map_err(|e| format!("Không đọc được file ({e})"))?
+    };
+    let count = ics::parse(&text)?.len();
+    Ok((text, count))
+}
+
+/// Khóa cache của lịch người dùng có nguồn `source`.
+pub fn user_key(source: &str) -> String {
+    format!("user-{:016x}", fnv1a(source))
+}
+
+/// Một màu trong bảng màu mà chưa lịch nào dùng, chọn ngẫu nhiên.
+pub fn pick_colour(used: &[Colour]) -> &'static str {
+    let free: Vec<&str> = USER_PALETTE
+        .iter()
+        .copied()
+        .filter(|c| !used.contains(&Colour::parse(c)))
+        .collect();
+    let pool: &[&str] = if free.is_empty() {
+        &USER_PALETTE
+    } else {
+        &free
+    };
+    let seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as usize)
+        .unwrap_or(0);
+    pool[seed % pool.len()]
 }
 
 /// Kết quả tải một lịch trong nền: khóa lịch và nội dung hoặc lỗi.
@@ -456,6 +497,12 @@ DTSTART;VALUE=DATE:20260303\r\nSUMMARY:Rằm\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         let list = configured(&config);
         assert!(list.iter().any(|c| c.key == "builtin-ngay-le" && c.day_off));
         assert!(list.iter().all(|c| !c.builtin || c.is_remote()));
+    }
+
+    #[test]
+    fn picks_an_unused_colour() {
+        let used: Vec<Colour> = USER_PALETTE[1..].iter().map(|c| Colour::parse(c)).collect();
+        assert_eq!(pick_colour(&used), USER_PALETTE[0]);
     }
 
     #[test]
