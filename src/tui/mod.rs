@@ -1,6 +1,7 @@
 //! Chế độ tương tác: lưới tháng, khung chi tiết, bộ chọn theme, phím và chuột.
 
 mod calendar_page;
+mod options;
 
 use std::io;
 use std::path::PathBuf;
@@ -56,6 +57,11 @@ pub enum Action {
     /// Áp dụng và lưu theme đang xem trước.
     PickerApply,
     OpenCalendars,
+    OpenOptions,
+    /// Di chuyển con trỏ trong màn hình tùy chọn.
+    OptionCursor(i32),
+    /// Đổi tùy chọn thứ `n`.
+    OptionToggle(usize),
     Calendar(CalendarAction),
     /// `Esc`: đóng màn hình phụ, hoặc thoát nếu không có màn hình phụ.
     Close,
@@ -86,6 +92,10 @@ pub struct App {
     /// Khóa các lịch đang tải theo yêu cầu của người dùng (`r`, `R`).
     manual: Vec<String>,
     page: Option<CalendarPage>,
+    /// Màn hình tùy chọn đang mở; giá trị là dòng đang chọn.
+    options: Option<usize>,
+    /// `--no-cjk`: tắt chữ Hán cho lần chạy này, dù tùy chọn đã lưu là bật.
+    pub no_cjk_flag: bool,
     themes: Vec<Theme>,
     /// Theme đang dùng (hoặc đang xem trước), là chỉ số trong `themes`.
     theme: usize,
@@ -122,6 +132,8 @@ impl App {
             updates: Vec::new(),
             manual: Vec::new(),
             page: None,
+            options: None,
+            no_cjk_flag: false,
             themes,
             theme,
             picker: None,
@@ -216,6 +228,16 @@ impl App {
                     let _ = self.config.set_theme(self.theme().id);
                 }
             }
+            Action::OpenOptions => {
+                self.help = false;
+                self.options = Some(0);
+            }
+            Action::OptionCursor(n) => {
+                if let Some(cursor) = self.options.as_mut() {
+                    *cursor = (*cursor as i32 + n).clamp(0, options::COUNT as i32 - 1) as usize;
+                }
+            }
+            Action::OptionToggle(index) => self.toggle_option(index),
             Action::OpenCalendars => {
                 self.help = false;
                 self.page = Some(CalendarPage::default());
@@ -224,7 +246,7 @@ impl App {
             Action::Close => {
                 if let Some(picker) = self.picker.take() {
                     self.set_theme(picker.original);
-                } else if self.close_calendar_layer() {
+                } else if self.options.take().is_some() || self.close_calendar_layer() {
                 } else if self.help {
                     self.help = false;
                 } else {
@@ -248,6 +270,9 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
+        }
+        if let Some(cursor) = self.options {
+            return options::key(cursor, key);
         }
         if let Some(page) = &self.page {
             return self.calendar_key(page, key);
@@ -276,6 +301,7 @@ impl App {
             KeyCode::Char('?') => Action::ToggleHelp,
             KeyCode::Char('t' | 'T') => Action::OpenPicker,
             KeyCode::Char('c') => Action::OpenCalendars,
+            KeyCode::Char('o') => Action::OpenOptions,
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Esc => Action::Close,
             _ => return None,
@@ -285,6 +311,14 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
+        if self.options.is_some() {
+            return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
+                MouseEventKind::ScrollUp => Some(Action::OptionCursor(-1)),
+                MouseEventKind::ScrollDown => Some(Action::OptionCursor(1)),
+                _ => None,
+            };
+        }
         if self.page.is_some() {
             return match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
@@ -460,9 +494,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 
     let hints = if footer.width >= 100 {
-        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · c lịch · t theme · ? trợ giúp · q thoát"
+        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · c lịch · t theme · o tùy chọn · ? · q thoát"
     } else {
-        "c lịch · t theme · ? trợ giúp · q thoát"
+        "c lịch · t theme · o tùy chọn · ? · q thoát"
     };
     frame.render_widget(
         Paragraph::new(hints)
@@ -478,6 +512,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         // Bộ chọn theme nhận mọi cú bấm.
         app.hits.clear();
         render_picker(frame, app, &st, area);
+    }
+    if app.options.is_some() {
+        // Màn hình tùy chọn nhận mọi cú bấm.
+        app.hits.clear();
+        options::render(frame, app, &st, area);
     }
     if app.page.is_some() {
         // Trang cấu hình lịch nhận mọi cú bấm.
@@ -545,6 +584,7 @@ fn render_buttons(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         (" Tháng › ", Action::Months(1)),
         (" Năm » ", Action::Years(1)),
         (" Lịch ", Action::OpenCalendars),
+        (" Tùy chọn ", Action::OpenOptions),
         (" Theme ", Action::OpenPicker),
     ]
     .map(|(label, action)| (label.to_string(), action, false));
@@ -721,6 +761,7 @@ fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
         ("Home, .", "về hôm nay"),
         ("t", "chọn theme"),
         ("c", "cấu hình lịch"),
+        ("o", "tùy chọn"),
         ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
         ("?", "đóng trợ giúp"),
         ("q, Esc", "thoát"),
@@ -1089,5 +1130,51 @@ mod tests {
         // Esc chỉ đóng form.
         press(&mut app, KeyCode::Esc, none);
         assert!(app.page.is_some());
+    }
+
+    #[test]
+    fn options_screen() {
+        let none = KeyModifiers::NONE;
+        let mut app = app();
+        press(&mut app, KeyCode::Char('o'), none);
+        let screen = draw(&mut app, 100, 30);
+        assert!(screen.contains("Ngày đầu tuần") && screen.contains("‹ Thứ Hai ›"));
+
+        // Ngày đầu tuần: Chủ nhật, lưới đổi ngay.
+        press(&mut app, KeyCode::Right, none);
+        assert_eq!(app.opts.week_start, WeekStart::Sunday);
+        assert!(app.config.week_starts_sunday());
+        let screen = draw(&mut app, 100, 30);
+        let header = screen.lines().find(|l| l.contains("CN")).unwrap();
+        assert!(header.find("CN").unwrap() < header.find("T2").unwrap());
+
+        // Chữ Hán và tự cập nhật.
+        press(&mut app, KeyCode::Down, none);
+        press(&mut app, KeyCode::Char(' '), none);
+        assert!(!app.opts.cjk && !app.config.show_cjk());
+        press(&mut app, KeyCode::Down, none);
+        press(&mut app, KeyCode::Enter, none);
+        assert!(!app.config.auto_update());
+
+        // Bấm chuột vào dòng đầu tiên.
+        draw(&mut app, 100, 30);
+        click(&mut app, Action::OptionToggle(0));
+        assert_eq!(app.opts.week_start, WeekStart::Monday);
+
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.options.is_none() && !app.quit);
+    }
+
+    #[test]
+    fn no_cjk_flag_wins_for_this_run() {
+        let mut app = app();
+        app.no_cjk_flag = true;
+        app.opts.cjk = false;
+        app.apply(Action::OpenOptions);
+        // Tắt rồi bật lại tùy chọn: cờ --no-cjk vẫn giữ chữ Hán tắt.
+        app.apply(Action::OptionToggle(1));
+        app.apply(Action::OptionToggle(1));
+        assert!(app.config.show_cjk() && !app.opts.cjk);
+        assert!(draw(&mut app, 100, 30).contains("--no-cjk"));
     }
 }
