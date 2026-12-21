@@ -735,12 +735,44 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         let index = offset + day as u16 - 1;
         let (row, col) = (index / 7, index % 7);
         let rect = Rect::new(x0 + 1 + col * (cell + 1), first_row + row * step, cell, 2);
-        render_day_cell(frame, app, st, rect, date);
+        if let Some(colour) = render_day_cell(frame, app, st, rect, date) {
+            fill_rules_around(frame.buffer_mut(), rect, colour);
+        }
+    }
+}
+
+/// Tô nền các ký tự đường kẻ quanh ô `cell`, để màu nền phủ kín tới đường kẻ.
+/// Ký tự kẻ chỉ chiếm giữa ô chữ, nên nếu không tô, giữa nền và đường kẻ còn một khe.
+fn fill_rules_around(buf: &mut ratatui::buffer::Buffer, cell: Rect, colour: ratatui::style::Color) {
+    let area = buf.area;
+    let left = cell.x.saturating_sub(1);
+    let top = cell.y.saturating_sub(1);
+    for y in top..=cell.y + cell.height {
+        for x in left..=cell.x + cell.width {
+            if !area.contains(ratatui::layout::Position::new(x, y)) {
+                continue;
+            }
+            let c = &mut buf[(x, y)];
+            let is_rule = c
+                .symbol()
+                .chars()
+                .all(|ch| ('\u{2500}'..='\u{257F}').contains(&ch));
+            if is_rule && !c.symbol().trim().is_empty() {
+                c.set_bg(colour);
+            }
+        }
     }
 }
 
 /// Một ô ngày: số ngày (ở giữa) và chấm sự kiện (bên phải) ở dòng đầu, ngày âm ở dòng sau.
-fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, date: SolarDate) {
+/// Trả về màu nền của ô nếu ô được tô (ngày được chọn hoặc hôm nay).
+fn render_day_cell(
+    frame: &mut Frame,
+    app: &mut App,
+    st: &Styles,
+    cell: Rect,
+    date: SolarDate,
+) -> Option<ratatui::style::Color> {
     let lunar = solar_to_lunar(date);
     let mark = match lunar.day {
         1 => "★",
@@ -806,6 +838,13 @@ fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, da
     frame.render_widget(number, top);
     frame.render_widget(lunar_line, bottom);
     app.hits.push((cell, Action::Select(date)));
+    // Màu nền thật của ô: `bg`, hoặc `fg` nếu kiểu dùng đảo màu (REVERSED).
+    let highlight = (date == app.selected || date == app.opts.today).then_some(cell_style?)?;
+    if highlight.add_modifier.contains(Modifier::REVERSED) {
+        highlight.fg
+    } else {
+        highlight.bg
+    }
 }
 
 fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
@@ -1343,5 +1382,38 @@ mod tests {
             column_of(&september, "Hôm nay"),
             column_of(&october, "Hôm nay")
         );
+    }
+
+    #[test]
+    fn selected_background_reaches_the_rules() {
+        let mut app = app();
+        app.selected = SolarDate::new(2026, 12, 9);
+        let mut terminal = Terminal::new(TestBackend::new(110, 36)).unwrap();
+        terminal.draw(|frame| render(frame, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let bg = Styles::new(app.theme(), true).selected.bg.unwrap();
+        // Ô ngày 09: tìm chữ "09" có nền được chọn, rồi xem đường kẻ hai bên.
+        let (x, y) = (0..36)
+            .flat_map(|y| (0..109).map(move |x| (x, y)))
+            .find(|&(x, y)| {
+                buffer[(x, y)].symbol() == "0"
+                    && buffer[(x + 1, y)].symbol() == "9"
+                    && buffer[(x, y)].bg == bg
+            })
+            .unwrap();
+        let mut left = x;
+        while buffer[(left, y)].symbol() != "│" {
+            left -= 1;
+        }
+        let mut right = x;
+        while buffer[(right, y)].symbol() != "│" {
+            right += 1;
+        }
+        assert_eq!(buffer[(left, y)].bg, bg);
+        assert_eq!(buffer[(right, y)].bg, bg);
+        assert_eq!(buffer[(x, y - 1)].bg, bg, "đường kẻ phía trên");
+        assert_eq!(buffer[(x, y + 2)].bg, bg, "đường kẻ phía dưới");
+        // Ô bên cạnh không bị tô.
+        assert_ne!(buffer[(right + 2, y)].bg, bg);
     }
 }
