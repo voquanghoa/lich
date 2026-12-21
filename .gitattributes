@@ -1,0 +1,2 @@
+# ICS cần giữ CRLF (RFC 5545).
+*.ics -text
