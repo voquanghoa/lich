@@ -1,0 +1,67 @@
+# lich
+
+Âm dương lịch Việt Nam trên terminal, cho macOS, Linux và Windows. Ý tưởng lấy từ [lich.day](https://lich.day/).
+
+- Lịch tháng với ngày âm, ngày lễ và sự kiện từ lịch ICS.
+- Chi tiết ngày: Can Chi (chữ Việt và chữ Hán), hoàng đạo/hắc đạo, Trực, Nhị thập bát tú, tiết khí, giờ hoàng đạo, việc nên làm và việc kiêng.
+- Điều hướng bằng phím và chuột, 29 theme.
+- Ngày âm tính theo thuật toán của Hồ Ngọc Đức, cho các năm 1900–2100.
+
+## Cài đặt
+
+macOS và Linux, với Homebrew:
+
+```sh
+brew install voquanghoa/tap/lich
+```
+
+macOS và Linux, không có Homebrew:
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/voquanghoa/lich/releases/latest/download/lich-installer.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/voquanghoa/lich/releases/latest/download/lich-installer.ps1 | iex"
+```
+
+Với Rust, từ mã nguồn:
+
+```sh
+cargo install --git https://github.com/voquanghoa/lich
+```
+
+## Cách dùng
+
+| Lệnh | Kết quả |
+| ---- | ------- |
+| `lich` | Mở lịch tương tác |
+| `lich 202612` | In tháng 12/2026 rồi thoát |
+| `lich 20261222` | In tháng và chi tiết ngày 22/12/2026 rồi thoát |
+| `lich -p` | In tháng hiện tại rồi thoát |
+| `lich --theme nord` | Dùng theme `nord` |
+| `lich --no-cjk` | Không hiện chữ Hán |
+
+Trong chế độ tương tác:
+
+| Phím | Việc |
+| ---- | ---- |
+| `←` `→` `↑` `↓` | Ngày trước, ngày sau, tuần trước, tuần sau |
+| `Shift+↑` `Shift+↓` | Tháng trước, tháng sau |
+| `Shift+←` `Shift+→` | Năm trước, năm sau |
+| `.` hoặc `Home` | Hôm nay |
+| `c` | Cấu hình lịch ICS |
+| `t` | Chọn theme |
+| `o` | Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
+| `?` | Trợ giúp |
+| `q` hoặc `Esc` | Thoát |
+
+## Lịch ICS và mạng
+
+App đọc ngày lễ và sự kiện từ lịch ICS. Trong chế độ tương tác, app tải lịch trong nền, nhiều nhất một lần mỗi ngày. Chế độ in không truy cập mạng. Xem [docs/network.md](docs/network.md).
+
+## Giấy phép
+
+MIT. Xem [LICENSE](LICENSE) và [NOTICE](NOTICE).

@@ -17,7 +17,7 @@
   - `aarch64-apple-darwin`, `x86_64-apple-darwin`
   - `aarch64-unknown-linux-musl`, `x86_64-unknown-linux-musl`
   - `x86_64-pc-windows-msvc`
-- Kênh xuất bản: GitHub Releases, Homebrew tap `voquanghoa/homebrew-tap`, một file cài `.ps1` cho Windows, và crates.io.
+- Kênh xuất bản: GitHub Releases, Homebrew tap `voquanghoa/homebrew-tap`, file cài `.sh` cho macOS và Linux, và file cài `.ps1` cho Windows. Chưa có crates.io: tên `lich` đã có người dùng ở đó (xem [releasing.md](releasing.md)).
 - File config `config.toml` ở các đường dẫn sau:
   - Linux và macOS: `$XDG_CONFIG_HOME/lich/`, rồi `~/.config/lich/`.
   - Windows: `%APPDATA%\lich\`.
