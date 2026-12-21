@@ -34,6 +34,29 @@ impl SolarDate {
     pub fn from_jd(jd: i64) -> Self {
         jd_to_date(jd)
     }
+
+    /// Ngày trong tuần: 0 = Thứ Hai … 6 = Chủ nhật.
+    pub fn weekday(self) -> u8 {
+        self.jd().rem_euclid(7) as u8
+    }
+
+    /// Ngày này có tồn tại và nằm trong khoảng năm mà app hỗ trợ không.
+    pub fn is_valid(self) -> bool {
+        (MIN_YEAR..=MAX_YEAR).contains(&self.year)
+            && (1..=12).contains(&self.month)
+            && self.day >= 1
+            && self.day <= days_in_month(self.year, self.month)
+    }
+}
+
+/// Số ngày của tháng dương lịch.
+pub fn days_in_month(year: i32, month: u32) -> u32 {
+    let (next_y, next_m) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    (jd_from_date(1, next_m, next_y) - jd_from_date(1, month, year)) as u32
 }
 
 /// Một ngày âm lịch.
@@ -218,6 +241,17 @@ mod tests {
     fn lunar(y: i32, m: u32, d: u32) -> (i32, u32, u32, bool) {
         let l = solar_to_lunar(SolarDate::new(y, m, d));
         (l.year, l.month, l.day, l.leap)
+    }
+
+    #[test]
+    fn weekday_and_month_length() {
+        assert_eq!(SolarDate::new(2026, 12, 21).weekday(), 0); // Thứ Hai
+        assert_eq!(SolarDate::new(2026, 12, 6).weekday(), 6); // Chủ nhật
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2100, 2), 28);
+        assert_eq!(days_in_month(2026, 12), 31);
+        assert!(!SolarDate::new(2026, 2, 29).is_valid());
+        assert!(!SolarDate::new(1899, 12, 31).is_valid());
     }
 
     #[test]
