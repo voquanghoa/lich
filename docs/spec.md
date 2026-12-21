@@ -1,0 +1,237 @@
+# lich — Đặc tả v1
+
+Âm dương lịch Việt Nam trên terminal cho macOS, Linux và Windows. Ý tưởng lấy từ [lich.day](https://lich.day/). Thuật ngữ: xem [GLOSSARY.md](../GLOSSARY.md). Quyết định kiến trúc: xem [docs/adr/](adr/).
+
+## Tham khảo: lich.day
+
+- Trang web âm dương lịch. Lệnh `curl lich.day` in tháng hiện tại. `curl lich.day/YYYYMM` in một tháng, và `curl lich.day/YYYYMMDD` in một ngày.
+- Trang dùng thuật toán thiên văn của Hồ Ngọc Đức, dựa trên Jean Meeus, *Astronomical Algorithms*. Mô tả cách tính: <https://lich.day/gioi-thieu#cach-tinh>.
+- Thông tin chi tiết của một ngày: Can Chi của ngày, tháng và năm, ngày hoàng/hắc đạo, Trực, tuổi xung, giờ hoàng đạo, việc nên làm.
+- App `lich` lấy các chức năng này và thêm điều hướng bằng phím và chuột, theme và lịch ICS.
+
+## Nền tảng
+
+- Rust, ratatui và crossterm. App không dùng `libc`, để app build được trên Windows.
+- Tên binary: `lich`.
+- Release dùng cargo-dist với các target sau:
+  - `aarch64-apple-darwin`, `x86_64-apple-darwin`
+  - `aarch64-unknown-linux-musl`, `x86_64-unknown-linux-musl`
+  - `x86_64-pc-windows-msvc`
+- Kênh xuất bản: GitHub Releases, Homebrew tap `voquanghoa/homebrew-tap`, một file cài `.ps1` cho Windows, và crates.io.
+- File config `config.toml` ở các đường dẫn sau:
+  - Linux và macOS: `$XDG_CONFIG_HOME/lich/`, rồi `~/.config/lich/`.
+  - Windows: `%APPDATA%\lich\`.
+- App sửa `config.toml` bằng `toml_edit`. Như vậy, app giữ comment và thứ tự khi người dùng sửa file bằng tay.
+- Thư mục cache của hệ điều hành:
+  - Linux: `~/.cache/lich/`
+  - macOS: `~/Library/Caches/lich/`
+  - Windows: `%LOCALAPPDATA%\lich\`
+- Giao diện chỉ dùng tiếng Việt. Can Chi, tiết khí và Trực hiện thêm chữ Hán.
+
+## Âm lịch
+
+- Thuật toán: Hồ Ngọc Đức.
+- Phạm vi: năm 1900–2100.
+- Múi giờ:
+  - UTC+7 từ 08/08/1967.
+  - UTC+8 trước ngày đó.
+- Quy tắc tính:
+  - Mùng 1 là ngày chứa điểm sóc.
+  - Tháng 11 âm lịch luôn chứa Đông chí.
+  - Tháng nhuận là tháng đầu tiên không chứa trung khí.
+- Unit test so sánh kết quả với bảng của Hồ Ngọc Đức.
+- Thuật toán tính các mục sau:
+  - Ngày âm, mùng 1, rằm, tháng nhuận.
+  - Can Chi của năm, tháng, ngày và giờ, bằng tiếng Việt và chữ Hán. Ví dụ: Kỷ Tỵ 己巳.
+  - Xem ngày, với nhãn "chỉ để tham khảo":
+    - Ngày hoàng/hắc đạo theo 12 thần.
+    - Giờ hoàng đạo.
+    - 12 Trực.
+    - Tuổi xung.
+    - Ngày Tam nương và Nguyệt kỵ.
+    - Việc nên làm và việc kiêng, từ Trực và Nhị thập bát tú.
+- Thuật toán **không** tính ngày lễ (ADR 0001).
+
+## Lịch và sự kiện
+
+- Mọi ngày lễ và sự kiện chỉ đến từ lịch ICS. App chỉ đọc lịch.
+- App hỗ trợ các mục ICS sau:
+  - `VEVENT`
+  - Sự kiện cả ngày (`VALUE=DATE`) và sự kiện có giờ
+  - `RRULE`, `EXDATE`, `RECURRENCE-ID`
+  - `TZID`/`VTIMEZONE`. App đổi giờ sự kiện sang múi giờ của máy.
+- App không hỗ trợ `RSCALE` trong v1.
+
+### Lịch có sẵn
+
+- Một danh sách JSON nhúng trong app khai báo các lịch có sẵn. Danh sách chỉ thay đổi khi app có phiên bản mới.
+- Mỗi lịch có các trường sau: `id` (cố định), `name`, `description`, `url`, `enabled_by_default`, `color`, `day_off`.
+- Người dùng chỉ bật hoặc tắt được lịch có sẵn.
+- Binary có một bản nhúng của file ICS cho mỗi lịch có sẵn. App dùng bản này khi chưa có cache.
+- Một công việc riêng, ngoài app, tạo các file ICS này. File liệt kê ngày dương cụ thể của sự kiện âm lịch cho từng năm.
+
+### Lịch người dùng
+
+- Nguồn: một URL hoặc một đường dẫn file `.ics`.
+- Người dùng thêm, xóa, bật và tắt được lịch người dùng.
+- Màu: người dùng tự chọn một màu, hoặc app chọn ngẫu nhiên.
+  - App chọn ngẫu nhiên từ một bảng có hơn 12 màu, ví dụ khoảng 20 màu.
+  - App không chọn màu mà một lịch khác đã dùng.
+- Khi người dùng lưu lịch mới, app tải và parse lịch ngay:
+  - Khi có lỗi, form hiện lỗi đó và app không lưu lịch. Ví dụ: "Không tải được (HTTP 404)" hoặc "Không phải file ICS".
+  - Khi parse thành công, form hiện "Đã đọc N sự kiện".
+- Khi người dùng xóa lịch, app xóa cache của lịch đó.
+- Các URL bí mật, ví dụ URL ICS bí mật của Google Calendar, được lưu trong `config.toml`.
+  - App không in URL đầy đủ. App chỉ hiện tên lịch và tên host.
+  - Tài liệu cảnh báo người dùng không commit hoặc chia sẻ `config.toml`.
+
+```toml
+disabled_builtin = ["ngay-ky-niem"]
+
+[[calendars]]
+name = "Gia đình"
+source = "https://…/basic.ics"
+color = "#e5c07b"
+enabled = true
+```
+
+### Cập nhật
+
+- App chỉ cập nhật lịch trong chế độ tương tác.
+- App cập nhật trong nền, nhiều nhất một lần mỗi ngày, cho mỗi lịch đang bật có URL.
+- App đọc lại file cục bộ mỗi khi khởi động.
+- Khi không có mạng, app bỏ qua lỗi và không báo lỗi.
+- Thứ tự đọc của app:
+  1. Bản cache.
+  2. Bản nhúng, nếu không có cache.
+- Khi người dùng cài app mới, app xóa cache. Như vậy, bản cache không bao giờ cũ hơn bản nhúng.
+- Khi người dùng tắt một lịch, app giữ cache của lịch đó, nhưng không tải và không parse lịch đó.
+- App không hiện thông báo cập nhật. Trang cấu hình lịch hiện thời điểm cập nhật cuối của mỗi lịch.
+- Tùy chọn "Tự cập nhật lịch" tắt mọi cập nhật trong nền.
+- Tài liệu ghi rõ mọi URL mà app truy cập.
+
+### Năm không có dữ liệu
+
+Nếu lịch không có sự kiện nào trong một năm, năm đó không có sự kiện. App không hiện thông báo về điều này.
+
+## Chế độ tương tác
+
+`lich` không có tham số mở chế độ tương tác. Các option như `--theme <name>` và `--no-cjk` vẫn mở chế độ tương tác.
+
+### Bố cục
+
+- Khi terminal rộng ít nhất 100 cột, lưới tháng và khung chi tiết đặt cạnh nhau.
+- Khi terminal hẹp hơn, khung chi tiết đặt dưới lưới và cuộn được.
+- Khi terminal nhỏ hơn khoảng 50×20, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×20)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
+- Tiêu đề hiện tháng dương, tháng âm và năm Can Chi.
+- Thanh nút gồm:
+  - `« Năm`, `‹ Tháng`, `Hôm nay`, `Tháng ›`, `Năm »`
+  - Dải T1…T12
+  - `Lịch`, `Tùy chọn`
+
+### Lưới tháng
+
+- Tuần bắt đầu từ Thứ Hai (mặc định) hoặc Chủ nhật, theo tùy chọn.
+- Mỗi ô ngày hiện các mục sau:
+  - Ngày dương.
+  - Ngày âm.
+  - ★ cho mùng 1 và ✦ cho rằm.
+  - Nhiều nhất 3 chấm `•`.
+- Mỗi chấm có màu của một lịch:
+  - Mỗi lịch có nhiều nhất một chấm trong một ô.
+  - App chọn 3 lịch đầu tiên có sự kiện trong ngày đó, theo thứ tự trong trang cấu hình lịch: lịch có sẵn trước, rồi lịch người dùng theo thứ tự thêm vào.
+- Màu của ô:
+  - Thứ Bảy và Chủ nhật có màu riêng. Màu Chủ nhật sáng hơn.
+  - Một sự kiện cả ngày của lịch có `day_off: true` làm ô dùng màu Chủ nhật.
+  - Hôm nay và ngày được chọn có màu riêng.
+
+### Khung chi tiết (cho ngày được chọn)
+
+- Thứ, ngày dương, ngày âm, và tháng nhuận nếu có.
+- Can Chi của ngày, tháng và năm, bằng tiếng Việt và chữ Hán.
+- Ngày hoàng/hắc đạo, Trực, tuổi xung, và ngày Tam nương hoặc Nguyệt kỵ nếu có.
+- Giờ hoàng đạo, kèm khung giờ.
+- Việc nên làm và việc kiêng.
+- Tiết khí, nếu ngày có tiết khí.
+- Mọi sự kiện của ngày, kèm giờ và tên lịch.
+- Sự kiện sắp tới:
+  - Sự kiện của mọi lịch đang bật sau ngày được chọn.
+  - Nhiều nhất 5 sự kiện, trong vòng 3 tháng.
+  - Mỗi sự kiện hiện số ngày còn lại.
+- Nếu ngày được chọn khác hôm nay, khung hiện số ngày từ hôm nay đến ngày được chọn.
+
+### Phím
+
+| Phím | Hành động |
+|---|---|
+| `←` `→` | ±1 ngày |
+| `↑` `↓` | ±7 ngày |
+| `Shift+↑` `Shift+↓` | Tháng trước / tháng sau |
+| `Shift+←` `Shift+→` | Năm trước / năm sau |
+| `Home`, `.` | Về hôm nay |
+| `t`, `T` | Bộ chọn theme |
+| `c` | Trang cấu hình lịch |
+| `o` | Màn hình tùy chọn |
+| `?` | Trợ giúp |
+| `q`, `Esc` | Thoát, hoặc đóng màn hình phụ |
+
+- `←` `→` `↑` `↓` đi theo lịch thật. Khi ngày mới ở tháng khác, lưới chuyển sang tháng đó.
+- `Shift+mũi tên` giữ ngày trong tháng. Nếu ngày đó không có trong tháng mới, app chọn ngày cuối tháng. Ví dụ: 31/01 → 28 hoặc 29/02, và 29/02/2024 → 28/02/2025.
+- Phím thay thế cho Shift+mũi tên trên Mac: để lại sau (Q8).
+
+### Chuột
+
+- Click vào nút để điều hướng.
+- Click vào ô ngày để chọn ngày đó.
+- Cuộn lên hoặc xuống để đổi tháng.
+- Các màn hình phụ hỗ trợ chuột.
+
+### Bộ chọn theme (`t`)
+
+- Bộ chọn có 29 theme của `vtop2`, ở định dạng JSON vtop/blessed. Theme mặc định là `parallax`.
+- Theme thêm các trường màu tùy chọn cho lịch:
+  - Thứ Bảy, Chủ nhật
+  - Hôm nay, ngày được chọn
+  - Ngày âm, mùng 1/rằm
+  - Giờ hoàng đạo
+  - Nút, nút đang hover
+- Nếu một trường không có, app suy ra màu từ 10 slot cũ.
+- App dùng truecolor khi `COLORTERM` là `truecolor` hoặc `24bit`. Nếu không, app làm tròn màu về 256 màu.
+- Bộ chọn xem trước theme khi di chuyển. `Enter` áp dụng và lưu theme. `Esc` hủy.
+- Thứ tự chọn theme khi khởi động: `--theme`, rồi theme đã lưu, rồi `parallax`.
+
+### Trang cấu hình lịch (`c`)
+
+- Trang có hai phần: "Có sẵn" và "Của bạn".
+- Mỗi dòng có `[x]`, tên lịch, thời điểm cập nhật cuối và tên host.
+- `Space` hoặc click bật hoặc tắt lịch.
+- `a` thêm một lịch người dùng. Form có các trường tên, URL hoặc đường dẫn file, và màu.
+- `d` xóa lịch người dùng sau khi người dùng xác nhận.
+- `r` cập nhật lịch đang chọn ngay. `R` cập nhật mọi lịch đang bật.
+- `Esc` đóng trang.
+
+### Màn hình tùy chọn (`o`)
+
+- Ngày đầu tuần: Thứ Hai (mặc định) hoặc Chủ nhật.
+- Hiện chữ Hán: bật hoặc tắt. Flag `--no-cjk` vẫn tắt chữ Hán cho một lần chạy.
+- Tự cập nhật lịch: bật hoặc tắt.
+- App áp dụng thay đổi ngay và lưu vào `config.toml`.
+
+## Chế độ in
+
+- Các lệnh sau bật chế độ in. App in kết quả rồi thoát.
+  - `lich 202612`: in lưới tháng 12/2026.
+  - `lich 20261221`: in lưới tháng và đánh dấu ngày đó. App in khung chi tiết của ngày đó dưới lưới.
+  - `lich -p` hoặc `lich --print`: in tháng hiện tại.
+- Chế độ in dùng các lịch đang bật và chỉ đọc từ cache hoặc bản nhúng. Nó không truy cập mạng.
+- Màu:
+  - App dùng màu của theme đã lưu khi stdout là terminal.
+  - App không dùng mã ANSI khi stdout là pipe hoặc khi `NO_COLOR` có giá trị.
+
+## Để lại sau v1
+
+- Q8: phím thay thế cho Shift+mũi tên trên Mac. Terminal.app mặc định không gửi Shift+↑/↓, và máy Mac không có phím PgUp/PgDn.
+- Việc tạo file ICS cho các lịch có sẵn. Đây là một công việc riêng.
+- Ngày riêng theo âm lịch (`RSCALE`).
+- Sắp xếp lại thứ tự lịch.
+- Scoop và winget.
