@@ -122,7 +122,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Khi terminal rộng ít nhất 100 cột, khung lịch tháng và khung "Sự kiện" ở bên trái, khung "Chi tiết" ở bên phải.
 - Khi terminal hẹp hơn, khung chi tiết đặt dưới khung lịch tháng, có cả sự kiện, và cuộn được.
-- Khi terminal nhỏ hơn khoảng 50×20, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×20)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
+- Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
 - Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết".
 - Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
 - Hàng cuối màn hình có các nút `c Lịch`, `o Tùy chọn`, `t Theme`, `? Trợ giúp` và `q Thoát`.
