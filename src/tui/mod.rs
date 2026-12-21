@@ -616,14 +616,14 @@ fn column(weekday: u8, start: WeekStart) -> u16 {
     }
 }
 
-/// Chiều cao khung lịch tháng: viền trên, hàng điều hướng, đường kẻ, hàng thứ,
+/// Chiều cao khung lịch tháng: viền trên, một dòng trống, hàng điều hướng, đường kẻ, hàng thứ,
 /// đường kẻ, các tuần (mỗi tuần 2 dòng), viền dưới. `cell_height` 3: có đường
 /// kẻ giữa các tuần; 2: không có (khi thiếu chỗ).
 fn grid_height(weeks: u16, cell_height: u16) -> u16 {
     if cell_height >= 3 {
-        5 + weeks * 3
+        6 + weeks * 3
     } else {
-        6 + weeks * 2
+        7 + weeks * 2
     }
 }
 
@@ -674,18 +674,16 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
 
     // Viền trên và hàng điều hướng (không chia cột).
     rule(y, '╔', '═', '═', '╗');
-    // Tên app ở giữa viền trên của khung lịch tháng.
-    let name = " LỊCH ÂM DƯƠNG ";
-    let mut title_at = None;
-    let name_width = name.chars().count() as u16;
-    if width > name_width + 4 {
-        title_at = Some(x0 + (width - name_width) / 2);
-    }
-    let nav_y = y + 1;
-    rule(y + 2, '╟', '─', '┬', '╢');
-    rule(y + 4, '╟', '─', '┼', '╢');
-    let header_y = y + 3;
-    y += 5;
+    // Tiêu đề ở bên trái viền trên, như khung "Chi tiết" và "Sự kiện".
+    let name = " Lịch âm dương ";
+    let title_at = (width > name.chars().count() as u16 + 2).then_some(x0 + 1);
+    // Một dòng trống giữa tiêu đề và hàng điều hướng.
+    let blank_y = y + 1;
+    let nav_y = y + 2;
+    rule(y + 3, '╟', '─', '┬', '╢');
+    rule(y + 5, '╟', '─', '┼', '╢');
+    let header_y = y + 4;
+    y += 6;
     let first_row = y;
     let step = if ruled { 3 } else { 2 };
     for week in 0..weeks {
@@ -701,8 +699,10 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     if let Some(x) = title_at {
         buf.set_string(x, area.y, name, st.title);
     }
-    buf.set_string(x0, nav_y, "║", st.border);
-    buf.set_string(x0 + width - 1, nav_y, "║", st.border);
+    for row in [blank_y, nav_y] {
+        buf.set_string(x0, row, "║", st.border);
+        buf.set_string(x0 + width - 1, row, "║", st.border);
+    }
     for row in header_y..bottom {
         if row == y - 1 || (ruled && row >= first_row && (row - first_row) % 3 == 2) {
             continue;
@@ -817,7 +817,7 @@ fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         .border_type(BorderType::Double)
         .border_style(st.border)
         .title(Span::styled(" Sự kiện ", st.title))
-        .padding(Padding::horizontal(1));
+        .padding(Padding::new(1, 1, 1, 0));
     let inner = block.inner(area);
     let lines = detail::event_lines(app, st, inner.width as usize);
     frame.render_widget(Paragraph::new(lines).block(block), area);
@@ -833,7 +833,7 @@ fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect, with
         .border_type(BorderType::Double)
         .border_style(st.border)
         .title(Span::styled(" Chi tiết ", st.title))
-        .padding(Padding::horizontal(1));
+        .padding(Padding::new(1, 1, 1, 0));
     let inner = block.inner(area);
     let width = inner.width as usize;
     let mut lines = detail::almanac_lines(app, st, width);
@@ -1098,7 +1098,7 @@ mod tests {
     fn renders_side_by_side_and_clicks() {
         let mut app = app();
         let screen = draw(&mut app, 120, 30);
-        assert!(screen.contains(" LỊCH ÂM DƯƠNG "));
+        assert!(screen.contains("╔ Lịch âm dương ═"));
         assert!(screen.contains("Tháng 12/2026"));
         assert!(screen.contains(" Hôm nay "));
         assert!(screen.contains("Chi tiết"));
