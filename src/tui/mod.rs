@@ -55,6 +55,8 @@ pub enum Action {
     PickerPick(usize),
     /// Áp dụng và lưu theme đang xem trước.
     PickerApply,
+    /// Đóng hẳn hộp thoại đang mở (bấm bên ngoài hộp thoại).
+    CloseDialog,
     OpenCalendars,
     OpenOptions,
     /// Di chuyển con trỏ trong màn hình tùy chọn.
@@ -102,6 +104,8 @@ pub struct App {
     detail_scroll: u16,
     detail_lines: u16,
     hover: Option<Position>,
+    /// Vùng của hộp thoại đang mở, tính lại mỗi lần vẽ.
+    dialog: Option<Rect>,
     /// Vùng bấm được trên màn hình, tính lại mỗi lần vẽ.
     hits: Vec<(Rect, Action)>,
     detail_area: Rect,
@@ -139,6 +143,7 @@ impl App {
             detail_scroll: 0,
             detail_lines: 0,
             hover: None,
+            dialog: None,
             hits: Vec::new(),
             detail_area: Rect::default(),
         }
@@ -251,6 +256,14 @@ impl App {
                     self.quit = true;
                 }
             }
+            Action::CloseDialog => {
+                if let Some(picker) = self.picker.take() {
+                    self.set_theme(picker.original);
+                }
+                self.options = None;
+                self.page = None;
+                self.help = false;
+            }
             Action::Quit => self.quit = true,
         }
     }
@@ -309,6 +322,20 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
+        let dialog_open =
+            self.help || self.picker.is_some() || self.options.is_some() || self.page.is_some();
+        if dialog_open
+            && mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            && self.dialog.is_some_and(|rect| !rect.contains(pos))
+        {
+            return Some(Action::CloseDialog);
+        }
+        if self.help {
+            return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
+                _ => None,
+            };
+        }
         if self.options.is_some() {
             return match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
@@ -442,6 +469,7 @@ impl Styles {
 pub fn render(frame: &mut Frame, app: &mut App) {
     app.hits.clear();
     app.detail_area = Rect::default();
+    app.dialog = None;
     let st = Styles::new(app.theme(), app.opts.truecolor);
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
@@ -508,7 +536,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_footer(frame, app, &st, footer);
 
     if app.help {
-        render_help(frame, &st, area);
+        app.hits.clear();
+        render_help(frame, app, &st, area);
     }
     if app.picker.is_some() {
         // Bộ chọn theme nhận mọi cú bấm.
@@ -902,7 +931,33 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     )
 }
 
-fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
+/// Vẽ khung của một hộp thoại: nền trống, viền đôi, tiêu đề bên trái và nút
+/// `[x]` bên phải. Ghi lại vùng của hộp thoại: bấm bên ngoài thì đóng nó.
+/// Trả về vùng bên trong.
+fn dialog_frame(frame: &mut Frame, app: &mut App, st: &Styles, rect: Rect, title: &str) -> Rect {
+    frame.render_widget(Clear, rect);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .border_style(st.border)
+        .title(Span::styled(format!(" {title} "), st.title));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    if rect.width >= title.chars().count() as u16 + 10 {
+        let close = Rect::new(rect.x + rect.width - 5, rect.y, 3, 1);
+        let style = if app.hovered(close) {
+            st.button_hover
+        } else {
+            st.title
+        };
+        frame.render_widget(Paragraph::new("[x]").style(style), close);
+        app.hits.push((close, Action::Close));
+    }
+    app.dialog = Some(rect);
+    inner
+}
+
+fn render_help(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let rows = [
         ("← →", "ngày trước / ngày sau"),
         ("↑ ↓", "tuần trước / tuần sau"),
@@ -914,7 +969,8 @@ fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
         ("o", "tùy chọn"),
         ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
         ("?", "đóng trợ giúp"),
-        ("q, Esc", "thoát"),
+        ("Esc", "đóng hộp thoại; thoát khi không có hộp thoại"),
+        ("q", "thoát"),
     ];
     let lines: Vec<Line> = rows
         .iter()
@@ -926,13 +982,8 @@ fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
         })
         .collect();
     let rect = centered(area, 56, lines.len() as u16 + 2);
-    frame.render_widget(Clear, rect);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Double)
-        .border_style(st.border)
-        .title(Span::styled(" Trợ giúp ", st.title));
-    frame.render_widget(Paragraph::new(lines).block(block), rect);
+    let inner = dialog_frame(frame, app, st, rect, "Trợ giúp");
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
@@ -954,14 +1005,7 @@ fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     }
     let scroll = picker.scroll;
 
-    frame.render_widget(Clear, rect);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Double)
-        .border_style(st.border)
-        .title(Span::styled(" Theme ", st.title));
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let inner = dialog_frame(frame, app, st, rect, "Theme");
 
     for (row, index) in (scroll..count).take(visible).enumerate() {
         let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
@@ -978,10 +1022,7 @@ fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     }
 
     let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [
-        (" Enter Áp dụng ".to_string(), Action::PickerApply, false),
-        (" Esc Hủy ".to_string(), Action::Close, false),
-    ];
+    let items = [(" Enter Áp dụng ".to_string(), Action::PickerApply, false)];
     render_button_row(frame, app, st, buttons, &items);
 }
 
@@ -1351,6 +1392,9 @@ mod tests {
         app.calendars = Calendars::load(crate::calendars::configured(&config), None);
         std::fs::remove_dir_all(&dir).unwrap();
         app.selected = SolarDate::new(2026, 12, 22);
+        if std::env::var("OPEN").is_ok() {
+            app.apply(Action::OpenOptions);
+        }
         let w: u16 = std::env::var("W")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -1426,5 +1470,64 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn click_at(app: &mut App, column: u16, row: u16) {
+        let event = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        if let Some(action) = app.mouse_action(event) {
+            app.apply(action);
+        }
+    }
+
+    fn dialog_is_open(app: &App) -> bool {
+        app.help || app.picker.is_some() || app.options.is_some() || app.page.is_some()
+    }
+
+    #[test]
+    fn dialogs_close_with_x_or_outside_click() {
+        let openers = [
+            Action::ToggleHelp,
+            Action::OpenPicker,
+            Action::OpenOptions,
+            Action::OpenCalendars,
+        ];
+        for open in openers {
+            // Nút [x].
+            let mut app = app();
+            app.apply(open);
+            let screen = draw(&mut app, 120, 40);
+            assert!(screen.contains("[x]"), "{open:?}");
+            assert!(!screen.contains("Esc Đóng") && !screen.contains("Esc Hủy"));
+            click(&mut app, Action::Close);
+            assert!(!dialog_is_open(&app) && !app.quit, "{open:?} [x]");
+
+            // Bấm bên trong không đóng; bấm bên ngoài thì đóng.
+            app.apply(open);
+            draw(&mut app, 120, 40);
+            let rect = app.dialog.unwrap();
+            click_at(&mut app, rect.x + 1, rect.y + rect.height / 2);
+            assert!(dialog_is_open(&app), "{open:?} bên trong");
+            draw(&mut app, 120, 40);
+            click_at(&mut app, 0, 0);
+            assert!(!dialog_is_open(&app) && !app.quit, "{open:?} bên ngoài");
+        }
+    }
+
+    #[test]
+    fn outside_click_cancels_theme_preview() {
+        let mut app = app();
+        let original = app.theme().id;
+        app.apply(Action::OpenPicker);
+        app.apply(Action::PickerMove(1));
+        assert_ne!(app.theme().id, original);
+        draw(&mut app, 120, 40);
+        click_at(&mut app, 0, 0);
+        assert_eq!(app.theme().id, original);
+        assert!(app.config.theme().is_none());
     }
 }

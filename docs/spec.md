@@ -125,6 +125,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
 - Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết".
 - Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
+- Mọi hộp thoại (trợ giúp, theme, tùy chọn, cấu hình lịch) có nút `[x]` ở bên phải viền trên. Bấm `[x]` hoặc phím `Esc` thì đóng hộp thoại (với form thêm lịch: chỉ đóng form). Bấm chuột bên ngoài hộp thoại thì đóng hẳn hộp thoại; với bộ chọn theme, việc này hủy theme đang xem thử.
 - Hàng cuối màn hình có các nút `c Lịch`, `o Tùy chọn`, `t Theme`, `? Trợ giúp` và `q Thoát`.
 
 ### Lưới tháng
@@ -201,7 +202,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 ### Trang cấu hình lịch (`c`)
 
 - Trang có hai phần: "Có sẵn" và "Của bạn".
-- Mỗi dòng có `[x]`, tên lịch, thời điểm cập nhật cuối và tên host.
+- Mỗi dòng có `[✓]` (lịch đang bật) hoặc `[ ]`, tên lịch, thời điểm cập nhật cuối và tên host.
 - `Space` hoặc click bật hoặc tắt lịch.
 - `a` thêm một lịch người dùng. Form có các trường tên, URL hoặc đường dẫn file, và màu.
 - `d` xóa lịch người dùng sau khi người dùng xác nhận.
