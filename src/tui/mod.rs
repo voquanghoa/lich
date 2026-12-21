@@ -46,7 +46,6 @@ pub enum Action {
     Months(i32),
     Years(i32),
     Today,
-    Month(u32),
     Select(SolarDate),
     ScrollDetail(i32),
     ToggleHelp,
@@ -203,7 +202,6 @@ impl App {
             Action::Months(n) => self.select(nav::add_months(s, n)),
             Action::Years(n) => self.select(nav::add_years(s, n)),
             Action::Today => self.select(self.opts.today),
-            Action::Month(m) => self.select(nav::with_month(s, m)),
             Action::Select(date) => self.select(date),
             Action::ScrollDetail(n) => {
                 let max = self.detail_lines.saturating_sub(1) as i32;
@@ -455,18 +453,14 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    let [title, buttons, months, body, footer] = Layout::vertical([
+    let [title, body, footer] = Layout::vertical([
         Constraint::Length(2),
-        Constraint::Length(1),
-        Constraint::Length(1),
         Constraint::Min(0),
         Constraint::Length(1),
     ])
     .areas(area);
 
     render_title(frame, app, &st, title);
-    render_buttons(frame, app, &st, buttons);
-    render_months(frame, app, &st, months);
 
     let weeks = week_count(app.selected, app.opts.week_start);
     if body.width >= SIDE_BY_SIDE_WIDTH {
@@ -514,17 +508,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         render_detail(frame, app, &st, detail, true);
     }
 
-    let hints = if footer.width >= 100 {
-        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · c lịch · t theme · o tùy chọn · ? · q thoát"
-    } else {
-        "c lịch · t theme · o tùy chọn · ? · q thoát"
-    };
-    frame.render_widget(
-        Paragraph::new(hints)
-            .style(st.hint)
-            .alignment(Alignment::Center),
-        footer,
-    );
+    render_footer(frame, app, &st, footer);
 
     if app.help {
         render_help(frame, &st, area);
@@ -597,29 +581,52 @@ fn render_button_row(
     }
 }
 
-fn render_buttons(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
+/// Hàng nút ở cuối màn hình: các màn hình phụ, trợ giúp và thoát.
+fn render_footer(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let items = [
-        (" « Năm ", Action::Years(-1)),
-        (" ‹ Tháng ", Action::Months(-1)),
-        (" Hôm nay ", Action::Today),
-        (" Tháng › ", Action::Months(1)),
-        (" Năm » ", Action::Years(1)),
-        (" Lịch ", Action::OpenCalendars),
-        (" Tùy chọn ", Action::OpenOptions),
-        (" Theme ", Action::OpenPicker),
+        (" c Lịch ", Action::OpenCalendars),
+        (" o Tùy chọn ", Action::OpenOptions),
+        (" t Theme ", Action::OpenPicker),
+        (" ? Trợ giúp ", Action::ToggleHelp),
+        (" q Thoát ", Action::Quit),
     ]
     .map(|(label, action)| (label.to_string(), action, false));
     render_button_row(frame, app, st, area, &items);
 }
 
-fn render_months(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
-    let items: Vec<(String, Action, bool)> = (1..=12)
-        .map(|m| {
-            let label = format!("{:^4}", format!("T{m}"));
-            (label, Action::Month(m), m == app.selected.month)
-        })
-        .collect();
-    render_button_row(frame, app, st, area, &items);
+/// Hàng điều hướng ở đầu khung lịch tháng: « ‹ Tháng 12/2026 › » và Hôm nay.
+fn render_nav(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
+    let label = format!("Tháng {}/{}", app.selected.month, app.selected.year);
+    let parts: [(String, Option<Action>); 7] = [
+        (" « ".into(), Some(Action::Years(-1))),
+        (" ‹ ".into(), Some(Action::Months(-1))),
+        (format!("  {label}  "), None),
+        (" › ".into(), Some(Action::Months(1))),
+        (" » ".into(), Some(Action::Years(1))),
+        ("   ".into(), None),
+        (" Hôm nay ".into(), Some(Action::Today)),
+    ];
+    let total: u16 = parts
+        .iter()
+        .map(|(t, _)| t.chars().count() as u16)
+        .sum::<u16>()
+        + 2;
+    let mut x = area.x + area.width.saturating_sub(total) / 2;
+    for (i, (text, action)) in parts.iter().enumerate() {
+        let width = text.chars().count() as u16;
+        let rect = Rect::new(x, area.y, width, 1).intersection(area);
+        let style = match action {
+            Some(_) if app.hovered(rect) => st.button_hover,
+            Some(_) => st.button,
+            None => st.title,
+        };
+        frame.render_widget(Paragraph::new(text.as_str()).style(style), rect);
+        if let Some(action) = action {
+            app.hits.push((rect, *action));
+        }
+        // Một cột trống giữa « và ‹, giữa › và ».
+        x += width + u16::from(i == 0 || i == 3);
+    }
 }
 
 /// Cột (0..7) của ngày trong tuần (0 = Thứ Hai).
@@ -630,9 +637,9 @@ fn column(weekday: u8, start: WeekStart) -> u16 {
     }
 }
 
-/// Chiều cao khung lưới: viền, hàng thứ, và các tuần (không có dòng trống sau tuần cuối).
+/// Chiều cao khung lưới: viền, hàng điều hướng và một dòng trống, hàng thứ, và các tuần (không có dòng trống sau tuần cuối).
 fn grid_height(weeks: u16, cell_height: u16) -> u16 {
-    2 + 1 + weeks * cell_height - (cell_height - 2)
+    2 + 2 + 1 + weeks * cell_height - (cell_height - 2)
 }
 
 fn week_count(date: SolarDate, start: WeekStart) -> u16 {
@@ -653,18 +660,32 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     const NAMES: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
     let start = app.opts.week_start;
     let (year, month) = (app.selected.year, app.selected.month);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_style(st.border)
-        .title(Span::styled(format!(" Tháng {month}/{year} "), st.title));
+    let block = Block::new().borders(Borders::ALL).border_style(st.border);
     let area_inner = block.inner(area);
     frame.render_widget(block, area);
+    if area_inner.height < 3 {
+        return;
+    }
+    render_nav(
+        frame,
+        app,
+        st,
+        Rect::new(area_inner.x, area_inner.y, area_inner.width, 1),
+    );
+    // Một dòng trống giữa hàng điều hướng và hàng thứ.
+    let area_inner = Rect::new(
+        area_inner.x,
+        area_inner.y + 2,
+        area_inner.width,
+        area_inner.height - 2,
+    );
     let cell_width = area_inner.width / 7;
     if cell_width < 3 || area_inner.height < 2 {
         return;
     }
     let weeks = week_count(app.selected, start);
-    let cell_height = if area_inner.height + 1 >= grid_height(weeks, 3) - 1 {
+    // Tuần cuối không cần dòng trống bên dưới.
+    let cell_height = if area_inner.height.saturating_sub(1) >= weeks * 3 - 1 {
         3
     } else {
         2
