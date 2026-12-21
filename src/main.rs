@@ -6,12 +6,14 @@ use clap::Parser;
 
 use lich::lunar::{MAX_YEAR, MIN_YEAR, SolarDate};
 use lich::print::{self, PrintOptions, WeekStart};
+use lich::tui;
 
 /// Âm dương lịch Việt Nam trên terminal.
 #[derive(Parser)]
 #[command(name = "lich", version)]
 struct Cli {
     /// Tháng (YYYYMM) hoặc ngày (YYYYMMDD) cần in. Có tham số này thì app in rồi thoát.
+    /// Không có tham số thì app mở chế độ tương tác.
     date: Option<String>,
 
     /// In tháng hiện tại rồi thoát.
@@ -78,8 +80,6 @@ fn main() -> ExitCode {
         today,
     };
 
-    // Chế độ tương tác chưa có (bước 4). Đến lúc đó, `lich` không tham số cũng in
-    // tháng hiện tại, giống `lich -p`.
     let target = match cli.date.as_deref() {
         Some(text) => match parse_target(text) {
             Ok(target) => target,
@@ -88,6 +88,17 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         },
+        // Không có tham số: chế độ tương tác, trừ khi có `-p` hoặc stdout không phải terminal.
+        None if !cli.print && std::io::stdout().is_terminal() => {
+            let mut app = tui::App::new(opts);
+            return match tui::run(&mut app) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("lich: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         None => Target::Month(today.year, today.month),
     };
 
