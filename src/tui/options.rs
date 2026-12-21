@@ -4,7 +4,7 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 
 use super::{Action, App, Styles, centered, render_button_row};
 use crate::print::WeekStart;
@@ -87,6 +87,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
     frame.render_widget(Clear, rect);
     let block = Block::new()
         .borders(Borders::ALL)
+        .border_type(BorderType::Double)
         .border_style(st.border)
         .title(Span::styled(" Tùy chọn ", st.title));
     let inner = block.inner(rect);

@@ -18,7 +18,7 @@ use ratatui::crossterm::execute;
 use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Padding, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
 
 pub use calendar_page::CalendarAction;
 use calendar_page::CalendarPage;
@@ -453,6 +453,16 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         return;
     }
 
+    // Khung ngoài cùng: đường liền đậm quanh toàn bộ giao diện.
+    let outer = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Thick)
+        .border_style(st.border);
+    let area = {
+        let inner = outer.inner(area);
+        frame.render_widget(outer, area);
+        inner
+    };
     let [title, body, footer] = Layout::vertical([
         Constraint::Length(2),
         Constraint::Min(0),
@@ -536,7 +546,7 @@ fn render_title(frame: &mut Frame, app: &App, st: &Styles, area: Rect) {
     let leap = if lunar.leap { " nhuận" } else { "" };
     let lines = vec![
         Line::styled(
-            format!("LỊCH ÂM DƯƠNG - THÁNG {}/{}", s.month, s.year),
+            format!("LỊCH ÂM DƯƠNG - THÁNG {:02}/{}", s.month, s.year),
             st.title,
         ),
         Line::styled(
@@ -596,7 +606,7 @@ fn render_footer(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
 
 /// Hàng điều hướng ở đầu khung lịch tháng: « ‹ Tháng 12/2026 › » và Hôm nay.
 fn render_nav(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
-    let label = format!("Tháng {}/{}", app.selected.month, app.selected.year);
+    let label = format!("Tháng {:02}/{}", app.selected.month, app.selected.year);
     let parts: [(String, Option<Action>); 7] = [
         (" « ".into(), Some(Action::Years(-1))),
         (" ‹ ".into(), Some(Action::Months(-1))),
@@ -663,8 +673,8 @@ fn weekday_style(st: &Styles, weekday: u8) -> Style {
 }
 
 /// Một đường kẻ ngang của bảng: `left`, rồi 7 ô nối bằng `mid`, rồi `right`.
-fn grid_rule(left: char, mid: char, right: char, cell: u16) -> String {
-    let fill = "─".repeat(cell as usize);
+fn grid_rule(left: char, fill: char, mid: char, right: char, cell: u16) -> String {
+    let fill = fill.to_string().repeat(cell as usize);
     let mut line = String::from(left);
     for i in 0..7 {
         line.push_str(&fill);
@@ -688,15 +698,16 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let x0 = area.x + (area.width - width) / 2;
     let buf = frame.buffer_mut();
     let mut y = area.y;
-    let mut rule = |y: u16, l: char, m: char, r: char| {
-        buf.set_string(x0, y, grid_rule(l, m, r, cell), st.border);
+    // Viền ngoài là đường đôi, đường kẻ bên trong là đường đơn.
+    let mut rule = |y: u16, l: char, f: char, m: char, r: char| {
+        buf.set_string(x0, y, grid_rule(l, f, m, r, cell), st.border);
     };
 
     // Viền trên và hàng điều hướng (không chia cột).
-    rule(y, '┌', '─', '┐');
+    rule(y, '╔', '═', '═', '╗');
     let nav_y = y + 1;
-    rule(y + 2, '├', '┬', '┤');
-    rule(y + 4, '├', '┼', '┤');
+    rule(y + 2, '╟', '─', '┬', '╢');
+    rule(y + 4, '╟', '─', '┼', '╢');
     let header_y = y + 3;
     y += 5;
     let first_row = y;
@@ -704,21 +715,22 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     for week in 0..weeks {
         let top = first_row + week * step;
         if ruled && week > 0 {
-            rule(top - 1, '├', '┼', '┤');
+            rule(top - 1, '╟', '─', '┼', '╢');
         }
     }
     let bottom = first_row + weeks * step - u16::from(ruled);
-    rule(bottom, '└', '┴', '┘');
+    rule(bottom, '╚', '═', '╧', '╝');
     // Đường kẻ dọc.
     let buf = frame.buffer_mut();
-    buf.set_string(x0, nav_y, "│", st.border);
-    buf.set_string(x0 + width - 1, nav_y, "│", st.border);
+    buf.set_string(x0, nav_y, "║", st.border);
+    buf.set_string(x0 + width - 1, nav_y, "║", st.border);
     for row in header_y..bottom {
         if row == y - 1 || (ruled && row >= first_row && (row - first_row) % 3 == 2) {
             continue;
         }
         for col in 0..=7u16 {
-            buf.set_string(x0 + col * (cell + 1), row, "│", st.border);
+            let line = if col == 0 || col == 7 { "║" } else { "│" };
+            buf.set_string(x0 + col * (cell + 1), row, line, st.border);
         }
     }
     render_nav(frame, app, st, Rect::new(x0 + 1, nav_y, width - 2, 1));
@@ -823,6 +835,7 @@ fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     }
     let block = Block::new()
         .borders(Borders::ALL)
+        .border_type(BorderType::Double)
         .border_style(st.border)
         .title(Span::styled(" Sự kiện ", st.title))
         .padding(Padding::horizontal(1));
@@ -838,6 +851,7 @@ fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect, with
     }
     let block = Block::new()
         .borders(Borders::ALL)
+        .border_type(BorderType::Double)
         .border_style(st.border)
         .title(Span::styled(" Chi tiết ", st.title))
         .padding(Padding::horizontal(1));
@@ -900,6 +914,7 @@ fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
     frame.render_widget(Clear, rect);
     let block = Block::new()
         .borders(Borders::ALL)
+        .border_type(BorderType::Double)
         .border_style(st.border)
         .title(Span::styled(" Trợ giúp ", st.title));
     frame.render_widget(Paragraph::new(lines).block(block), rect);
@@ -927,6 +942,7 @@ fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     frame.render_widget(Clear, rect);
     let block = Block::new()
         .borders(Borders::ALL)
+        .border_type(BorderType::Double)
         .border_style(st.border)
         .title(Span::styled(" Theme ", st.title));
     let inner = block.inner(rect);
@@ -1328,5 +1344,24 @@ mod tests {
             .and_then(|v| v.parse().ok())
             .unwrap_or(40);
         println!("{}", draw(&mut app, w, h));
+    }
+
+    #[test]
+    fn month_label_has_two_digits_and_buttons_stay_put() {
+        let mut app = app();
+        let column_of = |screen: &str, needle: &str| {
+            let line = screen.lines().find(|l| l.contains("Hôm nay")).unwrap();
+            line.find(needle).unwrap()
+        };
+        app.selected = SolarDate::new(2026, 9, 15);
+        let september = draw(&mut app, 110, 36);
+        assert!(september.contains("Tháng 09/2026"));
+        app.selected = SolarDate::new(2026, 10, 15);
+        let october = draw(&mut app, 110, 36);
+        assert_eq!(column_of(&september, "»"), column_of(&october, "»"));
+        assert_eq!(
+            column_of(&september, "Hôm nay"),
+            column_of(&october, "Hôm nay")
+        );
     }
 }
