@@ -68,6 +68,10 @@ Sáu trong mười hai giờ Chi của một ngày, được coi là giờ tốt
 **Trực**:
 Một trong 12 Trực (Kiến, Trừ, Mãn, …) gắn với mỗi ngày.
 
+**Nhị thập bát tú**:
+Chu kỳ 28 sao (Giác, Cang, …), mỗi ngày một sao. Mỗi sao được coi là tốt hoặc xấu.
+_Avoid_: sao (khi đứng một mình), 28 tú
+
 **Tuổi xung**:
 Chi của năm sinh được coi là xung khắc với ngày.
 
