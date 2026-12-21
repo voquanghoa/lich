@@ -472,7 +472,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             2
         };
         let [left, _, right] = Layout::horizontal([
-            Constraint::Length(cell_width * 7 + 2),
+            Constraint::Length(cell_width * 7 + 1),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
@@ -500,7 +500,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         .areas(body);
         let [_, grid, _] = Layout::horizontal([
             Constraint::Min(0),
-            Constraint::Length(cell_width * 7 + 2),
+            Constraint::Length(cell_width * 7 + 1),
             Constraint::Min(0),
         ])
         .areas(grid);
@@ -637,9 +637,15 @@ fn column(weekday: u8, start: WeekStart) -> u16 {
     }
 }
 
-/// Chiều cao khung lưới: viền, hàng điều hướng và một dòng trống, hàng thứ, và các tuần (không có dòng trống sau tuần cuối).
+/// Chiều cao khung lịch tháng: viền trên, hàng điều hướng, đường kẻ, hàng thứ,
+/// đường kẻ, các tuần (mỗi tuần 2 dòng), viền dưới. `cell_height` 3: có đường
+/// kẻ giữa các tuần; 2: không có (khi thiếu chỗ).
 fn grid_height(weeks: u16, cell_height: u16) -> u16 {
-    2 + 2 + 1 + weeks * cell_height - (cell_height - 2)
+    if cell_height >= 3 {
+        5 + weeks * 3
+    } else {
+        6 + weeks * 2
+    }
 }
 
 fn week_count(date: SolarDate, start: WeekStart) -> u16 {
@@ -656,50 +662,73 @@ fn weekday_style(st: &Styles, weekday: u8) -> Style {
     }
 }
 
+/// Một đường kẻ ngang của bảng: `left`, rồi 7 ô nối bằng `mid`, rồi `right`.
+fn grid_rule(left: char, mid: char, right: char, cell: u16) -> String {
+    let fill = "─".repeat(cell as usize);
+    let mut line = String::from(left);
+    for i in 0..7 {
+        line.push_str(&fill);
+        line.push(if i < 6 { mid } else { right });
+    }
+    line
+}
+
 fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     const NAMES: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
     let start = app.opts.week_start;
     let (year, month) = (app.selected.year, app.selected.month);
-    let block = Block::new().borders(Borders::ALL).border_style(st.border);
-    let area_inner = block.inner(area);
-    frame.render_widget(block, area);
-    if area_inner.height < 3 {
-        return;
-    }
-    render_nav(
-        frame,
-        app,
-        st,
-        Rect::new(area_inner.x, area_inner.y, area_inner.width, 1),
-    );
-    // Một dòng trống giữa hàng điều hướng và hàng thứ.
-    let area_inner = Rect::new(
-        area_inner.x,
-        area_inner.y + 2,
-        area_inner.width,
-        area_inner.height - 2,
-    );
-    let cell_width = area_inner.width / 7;
-    if cell_width < 3 || area_inner.height < 2 {
-        return;
-    }
     let weeks = week_count(app.selected, start);
-    // Tuần cuối không cần dòng trống bên dưới.
-    let cell_height = if area_inner.height.saturating_sub(1) >= weeks * 3 - 1 {
-        3
-    } else {
-        2
+    // Mỗi ô rộng `cell` cột, cộng một cột cho đường kẻ dọc.
+    let cell = (area.width.saturating_sub(1) / 7).saturating_sub(1);
+    if cell < 5 || area.height < grid_height(weeks, 2) {
+        return;
+    }
+    let ruled = area.height >= grid_height(weeks, 3);
+    let width = (cell + 1) * 7 + 1;
+    let x0 = area.x + (area.width - width) / 2;
+    let buf = frame.buffer_mut();
+    let mut y = area.y;
+    let mut rule = |y: u16, l: char, m: char, r: char| {
+        buf.set_string(x0, y, grid_rule(l, m, r, cell), st.border);
     };
-    // Ô có một cột trống bên phải và (nếu đủ chỗ) một dòng trống bên dưới.
-    let inner_width = cell_width - 1;
-    let x0 = area_inner.x + (area_inner.width - cell_width * 7).div_ceil(2);
+
+    // Viền trên và hàng điều hướng (không chia cột).
+    rule(y, '┌', '─', '┐');
+    let nav_y = y + 1;
+    rule(y + 2, '├', '┬', '┤');
+    rule(y + 4, '├', '┼', '┤');
+    let header_y = y + 3;
+    y += 5;
+    let first_row = y;
+    let step = if ruled { 3 } else { 2 };
+    for week in 0..weeks {
+        let top = first_row + week * step;
+        if ruled && week > 0 {
+            rule(top - 1, '├', '┼', '┤');
+        }
+    }
+    let bottom = first_row + weeks * step - u16::from(ruled);
+    rule(bottom, '└', '┴', '┘');
+    // Đường kẻ dọc.
+    let buf = frame.buffer_mut();
+    buf.set_string(x0, nav_y, "│", st.border);
+    buf.set_string(x0 + width - 1, nav_y, "│", st.border);
+    for row in header_y..bottom {
+        if row == y - 1 || (ruled && row >= first_row && (row - first_row) % 3 == 2) {
+            continue;
+        }
+        for col in 0..=7u16 {
+            buf.set_string(x0 + col * (cell + 1), row, "│", st.border);
+        }
+    }
+    render_nav(frame, app, st, Rect::new(x0 + 1, nav_y, width - 2, 1));
 
     for col in 0..7u16 {
         let weekday = match start {
             WeekStart::Monday => col as u8,
             WeekStart::Sunday => ((col + 6) % 7) as u8,
         };
-        let rect = Rect::new(x0 + col * cell_width, area_inner.y, inner_width, 1);
+        let rect = Rect::new(x0 + 1 + col * (cell + 1), header_y, cell, 1);
         let style = weekday_style(st, weekday).add_modifier(Modifier::BOLD);
         frame.render_widget(
             Paragraph::new(NAMES[weekday as usize])
@@ -714,81 +743,78 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         let date = SolarDate::new(year, month, day);
         let index = offset + day as u16 - 1;
         let (row, col) = (index / 7, index % 7);
-        let cell = Rect::new(
-            x0 + col * cell_width,
-            area_inner.y + 1 + row * cell_height,
-            inner_width,
-            2,
-        )
-        .intersection(area_inner);
-
-        let lunar = solar_to_lunar(date);
-        let mark = match lunar.day {
-            1 => "★",
-            15 => "✦",
-            _ => "",
-        };
-        let leap = if lunar.leap { "n" } else { "" };
-        let lunar_text = format!("{}/{}{leap}{mark}", lunar.day, lunar.month);
-        let base = if app.calendars.is_day_off(date) {
-            st.sunday
-        } else {
-            weekday_style(st, date.weekday())
-        };
-        let cell_style = if date == app.selected {
-            Some(st.selected)
-        } else if date == app.opts.today {
-            Some(st.today)
-        } else if app.hovered(cell) {
-            Some(Style::new().add_modifier(Modifier::REVERSED))
-        } else {
-            None
-        };
-        let lunar_style = if !mark.is_empty() {
-            st.special
-        } else if date.weekday() >= 5 {
-            base
-        } else {
-            st.lunar
-        };
-        let (day_style, lunar_style) = match cell_style {
-            Some(_) => (Style::new().add_modifier(Modifier::BOLD), Style::new()),
-            None => (base.add_modifier(Modifier::BOLD), lunar_style),
-        };
-
-        // Số ngày luôn ở giữa ô; các chấm sự kiện ở góc phải, không đẩy số ngày lệch.
-        let width = inner_width as usize;
-        let number_at = width.saturating_sub(2) / 2;
-        let dots = app.calendars.dots(date);
-        let room = width.saturating_sub(number_at + 3);
-        let dots = &dots[..dots.len().min(room)];
-        let dots_at = width - dots.len();
-        let mut first = vec![
-            Span::raw(" ".repeat(number_at)),
-            Span::styled(format!("{day:02}"), day_style),
-            Span::raw(" ".repeat(dots_at.saturating_sub(number_at + 2))),
-        ];
-        for colour in dots {
-            let style = match cell_style {
-                Some(_) => Style::new(),
-                None => Style::new().fg(colour.to_ratatui(app.opts.truecolor)),
-            };
-            first.push(Span::styled("•", style));
-        }
-        let mut paragraph = Paragraph::new(Line::from(first));
-        if let Some(style) = cell_style {
-            paragraph = paragraph.style(style);
-        }
-        frame.render_widget(paragraph, cell);
-        let second = Rect::new(cell.x, cell.y + 1, cell.width, 1).intersection(cell);
-        let mut lunar_line =
-            Paragraph::new(Span::styled(lunar_text, lunar_style)).alignment(Alignment::Center);
-        if let Some(style) = cell_style {
-            lunar_line = lunar_line.style(style);
-        }
-        frame.render_widget(lunar_line, second);
-        app.hits.push((cell, Action::Select(date)));
+        let rect = Rect::new(x0 + 1 + col * (cell + 1), first_row + row * step, cell, 2);
+        render_day_cell(frame, app, st, rect, date);
     }
+}
+
+/// Một ô ngày: số ngày (ở giữa) và chấm sự kiện (bên phải) ở dòng đầu, ngày âm ở dòng sau.
+fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, date: SolarDate) {
+    let lunar = solar_to_lunar(date);
+    let mark = match lunar.day {
+        1 => "★",
+        15 => "✦",
+        _ => "",
+    };
+    let leap = if lunar.leap { "n" } else { "" };
+    let lunar_text = format!("{}/{}{leap}{mark}", lunar.day, lunar.month);
+    let base = if app.calendars.is_day_off(date) {
+        st.sunday
+    } else {
+        weekday_style(st, date.weekday())
+    };
+    let cell_style = if date == app.selected {
+        Some(st.selected)
+    } else if date == app.opts.today {
+        Some(st.today)
+    } else if app.hovered(cell) {
+        Some(Style::new().add_modifier(Modifier::REVERSED))
+    } else {
+        None
+    };
+    let lunar_style = if !mark.is_empty() {
+        st.special
+    } else if date.weekday() >= 5 {
+        base
+    } else {
+        st.lunar
+    };
+    let (day_style, lunar_style) = match cell_style {
+        Some(_) => (Style::new().add_modifier(Modifier::BOLD), Style::new()),
+        None => (base.add_modifier(Modifier::BOLD), lunar_style),
+    };
+
+    let width = cell.width as usize;
+    let number_at = width.saturating_sub(2) / 2;
+    let dots = app.calendars.dots(date);
+    let room = width.saturating_sub(number_at + 3);
+    let dots = &dots[..dots.len().min(room)];
+    // Chấm đứng ngay sau số ngày, cách một cột.
+    let dots_at = (number_at + 3).min(width - dots.len());
+    let mut first = vec![
+        Span::raw(" ".repeat(number_at)),
+        Span::styled(format!("{:02}", date.day), day_style),
+        Span::raw(" ".repeat(dots_at.saturating_sub(number_at + 2))),
+    ];
+    for colour in dots {
+        let style = match cell_style {
+            Some(_) => Style::new(),
+            None => Style::new().fg(colour.to_ratatui(app.opts.truecolor)),
+        };
+        first.push(Span::styled("•", style));
+    }
+    let top = Rect::new(cell.x, cell.y, cell.width, 1);
+    let bottom = Rect::new(cell.x, cell.y + 1, cell.width, 1);
+    let mut number = Paragraph::new(Line::from(first));
+    let mut lunar_line =
+        Paragraph::new(Span::styled(lunar_text, lunar_style)).alignment(Alignment::Center);
+    if let Some(style) = cell_style {
+        number = number.style(style);
+        lunar_line = lunar_line.style(style);
+    }
+    frame.render_widget(number, top);
+    frame.render_widget(lunar_line, bottom);
+    app.hits.push((cell, Action::Select(date)));
 }
 
 fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
