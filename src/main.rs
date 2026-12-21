@@ -24,7 +24,7 @@ struct Cli {
     #[arg(short, long)]
     print: bool,
 
-    /// Không hiện chữ Hán.
+    /// Không hiện chữ Hán cho lần chạy này (không đổi tùy chọn đã lưu).
     #[arg(long)]
     no_cjk: bool,
 
@@ -112,8 +112,12 @@ fn main() -> ExitCode {
     };
     let opts = PrintOptions {
         color: use_color(),
-        cjk: !cli.no_cjk,
-        week_start: WeekStart::Monday,
+        cjk: !cli.no_cjk && config.show_cjk(),
+        week_start: if config.week_starts_sunday() {
+            WeekStart::Sunday
+        } else {
+            WeekStart::Monday
+        },
         today,
         theme,
         truecolor: truecolor_supported(),
@@ -134,6 +138,7 @@ fn main() -> ExitCode {
         // Không có tham số: chế độ tương tác, trừ khi có `-p` hoặc stdout không phải terminal.
         None if !cli.print && std::io::stdout().is_terminal() => {
             let mut app = tui::App::new(opts, theme::all(), cals, config, cache);
+            app.no_cjk_flag = cli.no_cjk;
             app.start_auto_updates();
             return match tui::run(&mut app) {
                 Ok(()) => ExitCode::SUCCESS,

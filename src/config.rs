@@ -211,6 +211,34 @@ impl Config {
         self.save()
     }
 
+    /// Tuần bắt đầu từ Chủ nhật (mặc định: Thứ Hai).
+    pub fn week_starts_sunday(&self) -> bool {
+        self.doc.get("week_start").and_then(|v| v.as_str()) == Some("sunday")
+    }
+
+    /// Hiện chữ Hán (mặc định: bật).
+    pub fn show_cjk(&self) -> bool {
+        self.doc
+            .get("show_cjk")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+    }
+
+    pub fn set_week_starts_sunday(&mut self, sunday: bool) -> io::Result<()> {
+        self.doc["week_start"] = value(if sunday { "sunday" } else { "monday" });
+        self.save()
+    }
+
+    pub fn set_show_cjk(&mut self, show: bool) -> io::Result<()> {
+        self.doc["show_cjk"] = value(show);
+        self.save()
+    }
+
+    pub fn set_auto_update(&mut self, on: bool) -> io::Result<()> {
+        self.doc["auto_update"] = value(on);
+        self.save()
+    }
+
     /// Lưu theme vào file.
     pub fn set_theme(&mut self, id: &str) -> io::Result<()> {
         self.doc["theme"] = value(id);
