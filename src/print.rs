@@ -3,7 +3,9 @@
 use std::fmt::Write;
 
 use crate::almanac::{self, DayInfo, Rating};
+use crate::colour::Colour;
 use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
+use crate::theme::{Pair, Theme};
 
 /// Ngày đầu tuần trên lưới tháng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -14,7 +16,7 @@ pub enum WeekStart {
 }
 
 /// Tùy chọn cho chế độ in.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PrintOptions {
     /// In mã màu ANSI.
     pub color: bool,
@@ -22,9 +24,12 @@ pub struct PrintOptions {
     pub cjk: bool,
     pub week_start: WeekStart,
     pub today: SolarDate,
+    pub theme: Theme,
+    /// Terminal hỗ trợ truecolor; nếu không, màu được làm tròn về 256 màu.
+    pub truecolor: bool,
 }
 
-/// Vai trò màu. Bước theme sẽ thay bảng màu cố định này.
+/// Vai trò màu trong chế độ in.
 #[derive(Debug, Clone, Copy)]
 enum Role {
     Title,
@@ -38,23 +43,35 @@ enum Role {
     Dim,
 }
 
-fn sgr(role: Role) -> &'static str {
+fn sgr(opts: &PrintOptions, role: Role) -> String {
+    let t = &opts.theme;
+    let fg = |c: Colour| c.sgr(false, opts.truecolor);
+    let pair = |p: Pair| {
+        format!(
+            "{};{}",
+            p.fg.sgr(false, opts.truecolor),
+            p.bg.sgr(true, opts.truecolor)
+        )
+    };
     match role {
-        Role::Title => "1;32",
-        Role::Subtitle => "32",
-        Role::Header => "1",
-        Role::Saturday => "31",
-        Role::Sunday => "1;91",
-        Role::Special => "36",
-        Role::Today => "30;43",
-        Role::Selected => "30;46",
-        Role::Dim => "2",
+        Role::Title => format!("1;{}", fg(t.title)),
+        Role::Subtitle => fg(t.subtitle),
+        Role::Header => format!("1;{}", fg(t.text)),
+        Role::Saturday => fg(t.saturday),
+        Role::Sunday => format!("1;{}", fg(t.sunday)),
+        Role::Special => fg(t.special),
+        Role::Today => match t.today {
+            Some(p) => pair(p),
+            None => format!("1;7;{}", fg(t.accent)),
+        },
+        Role::Selected => pair(t.selected),
+        Role::Dim => "2".to_string(),
     }
 }
 
 fn paint(opts: &PrintOptions, role: Option<Role>, text: &str) -> String {
     match role {
-        Some(role) if opts.color => format!("\x1b[{}m{text}\x1b[0m", sgr(role)),
+        Some(role) if opts.color => format!("\x1b[{}m{text}\x1b[0m", sgr(opts, role)),
         _ => text.to_string(),
     }
 }
@@ -351,6 +368,8 @@ mod tests {
             cjk: true,
             week_start: WeekStart::Monday,
             today: SolarDate::new(2026, 12, 21),
+            theme: crate::theme::load(crate::theme::DEFAULT_THEME).unwrap(),
+            truecolor: true,
         }
     }
 

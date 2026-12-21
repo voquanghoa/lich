@@ -4,8 +4,11 @@ use std::process::ExitCode;
 use chrono::Datelike;
 use clap::Parser;
 
+use lich::colour::truecolor_supported;
+use lich::config::Config;
 use lich::lunar::{MAX_YEAR, MIN_YEAR, SolarDate};
 use lich::print::{self, PrintOptions, WeekStart};
+use lich::theme::{self, Theme};
 use lich::tui;
 
 /// Âm dương lịch Việt Nam trên terminal.
@@ -23,6 +26,10 @@ struct Cli {
     /// Không hiện chữ Hán.
     #[arg(long)]
     no_cjk: bool,
+
+    /// Theme cho lần chạy này, ví dụ `nord`. Mặc định: theme đã lưu, rồi `parallax`.
+    #[arg(long, value_name = "TÊN")]
+    theme: Option<String>,
 }
 
 /// Tham số ngày: một tháng hoặc một ngày.
@@ -63,6 +70,24 @@ fn parse_target(text: &str) -> Result<Target, String> {
     }
 }
 
+/// Theme theo thứ tự: `--theme`, theme đã lưu, rồi theme mặc định.
+/// Theme đã lưu mà không tồn tại thì bị bỏ qua.
+fn choose_theme(flag: Option<&str>, saved: Option<&str>) -> Result<Theme, String> {
+    if let Some(name) = flag {
+        return theme::load(name).ok_or_else(|| {
+            let names: Vec<&str> = theme::ids().collect();
+            format!(
+                "Theme '{name}' không tồn tại. Các theme: {}.",
+                names.join(", ")
+            )
+        });
+    }
+    Ok(saved
+        .and_then(theme::load)
+        .or_else(|| theme::load(theme::DEFAULT_THEME))
+        .expect("theme mặc định luôn có"))
+}
+
 /// Dùng màu khi stdout là terminal và `NO_COLOR` không có giá trị.
 fn use_color() -> bool {
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
@@ -73,11 +98,24 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let now = chrono::Local::now().date_naive();
     let today = SolarDate::new(now.year(), now.month(), now.day());
+    let (mut config, warning) = Config::load();
+    if let Some(warning) = warning {
+        eprintln!("lich: {warning}");
+    }
+    let theme = match choose_theme(cli.theme.as_deref(), config.theme()) {
+        Ok(theme) => theme,
+        Err(message) => {
+            eprintln!("lich: {message}");
+            return ExitCode::from(2);
+        }
+    };
     let opts = PrintOptions {
         color: use_color(),
         cjk: !cli.no_cjk,
         week_start: WeekStart::Monday,
         today,
+        theme,
+        truecolor: truecolor_supported(),
     };
 
     let target = match cli.date.as_deref() {
@@ -90,8 +128,8 @@ fn main() -> ExitCode {
         },
         // Không có tham số: chế độ tương tác, trừ khi có `-p` hoặc stdout không phải terminal.
         None if !cli.print && std::io::stdout().is_terminal() => {
-            let mut app = tui::App::new(opts);
-            return match tui::run(&mut app) {
+            let mut app = tui::App::new(opts, theme::all());
+            return match tui::run(&mut app, &mut config) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("lich: {error}");
@@ -135,5 +173,14 @@ mod tests {
         assert!(parse_target("20260230").is_err());
         assert!(parse_target("189912").is_err());
         assert!(parse_target("2026-12").is_err());
+    }
+
+    #[test]
+    fn theme_priority() {
+        assert_eq!(choose_theme(Some("nord"), Some("acid")).unwrap().id, "nord");
+        assert_eq!(choose_theme(None, Some("acid")).unwrap().id, "acid");
+        assert_eq!(choose_theme(None, Some("không-có")).unwrap().id, "parallax");
+        assert_eq!(choose_theme(None, None).unwrap().id, "parallax");
+        assert!(choose_theme(Some("không-có"), None).is_err());
     }
 }
