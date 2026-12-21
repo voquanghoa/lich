@@ -1,6 +1,7 @@
 //! Chế độ tương tác: lưới tháng, khung chi tiết, bộ chọn theme, phím và chuột.
 
 mod calendar_page;
+mod detail;
 mod options;
 
 use std::io;
@@ -17,22 +18,21 @@ use ratatui::crossterm::execute;
 use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
 
 pub use calendar_page::CalendarAction;
 use calendar_page::CalendarPage;
 
 use crate::calendars::{Calendars, UpdateResult};
-use crate::canchi;
 use crate::config::Config;
 use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
 use crate::nav;
-use crate::print::{self, PrintOptions, WeekStart};
+use crate::print::{PrintOptions, WeekStart};
 use crate::theme::{Pair, Theme};
 
 /// Kích thước terminal nhỏ nhất.
 const MIN_WIDTH: u16 = 50;
-const MIN_HEIGHT: u16 = 20;
+const MIN_HEIGHT: u16 = 21;
 /// Chiều rộng nhỏ nhất để đặt lưới và khung chi tiết cạnh nhau.
 const SIDE_BY_SIDE_WIDTH: u16 = 100;
 /// Chiều rộng của bộ chọn theme.
@@ -45,7 +45,6 @@ pub enum Action {
     Months(i32),
     Years(i32),
     Today,
-    Month(u32),
     Select(SolarDate),
     ScrollDetail(i32),
     ToggleHelp,
@@ -56,6 +55,8 @@ pub enum Action {
     PickerPick(usize),
     /// Áp dụng và lưu theme đang xem trước.
     PickerApply,
+    /// Đóng hẳn hộp thoại đang mở (bấm bên ngoài hộp thoại).
+    CloseDialog,
     OpenCalendars,
     OpenOptions,
     /// Di chuyển con trỏ trong màn hình tùy chọn.
@@ -103,6 +104,8 @@ pub struct App {
     detail_scroll: u16,
     detail_lines: u16,
     hover: Option<Position>,
+    /// Vùng của hộp thoại đang mở, tính lại mỗi lần vẽ.
+    dialog: Option<Rect>,
     /// Vùng bấm được trên màn hình, tính lại mỗi lần vẽ.
     hits: Vec<(Rect, Action)>,
     detail_area: Rect,
@@ -140,6 +143,7 @@ impl App {
             detail_scroll: 0,
             detail_lines: 0,
             hover: None,
+            dialog: None,
             hits: Vec::new(),
             detail_area: Rect::default(),
         }
@@ -202,7 +206,6 @@ impl App {
             Action::Months(n) => self.select(nav::add_months(s, n)),
             Action::Years(n) => self.select(nav::add_years(s, n)),
             Action::Today => self.select(self.opts.today),
-            Action::Month(m) => self.select(nav::with_month(s, m)),
             Action::Select(date) => self.select(date),
             Action::ScrollDetail(n) => {
                 let max = self.detail_lines.saturating_sub(1) as i32;
@@ -252,6 +255,14 @@ impl App {
                 } else {
                     self.quit = true;
                 }
+            }
+            Action::CloseDialog => {
+                if let Some(picker) = self.picker.take() {
+                    self.set_theme(picker.original);
+                }
+                self.options = None;
+                self.page = None;
+                self.help = false;
             }
             Action::Quit => self.quit = true,
         }
@@ -311,6 +322,20 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
+        let dialog_open =
+            self.help || self.picker.is_some() || self.options.is_some() || self.page.is_some();
+        if dialog_open
+            && mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            && self.dialog.is_some_and(|rect| !rect.contains(pos))
+        {
+            return Some(Action::CloseDialog);
+        }
+        if self.help {
+            return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
+                _ => None,
+            };
+        }
         if self.options.is_some() {
             return match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
@@ -444,6 +469,7 @@ impl Styles {
 pub fn render(frame: &mut Frame, app: &mut App) {
     app.hits.clear();
     app.detail_area = Rect::default();
+    app.dialog = None;
     let st = Styles::new(app.theme(), app.opts.truecolor);
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
@@ -454,59 +480,64 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    let [title, buttons, months, body, footer] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Min(0),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-
-    render_title(frame, app, &st, title);
-    render_buttons(frame, app, &st, buttons);
-    render_months(frame, app, &st, months);
+    // Khung ngoài cùng: đường mảnh, màu nhạt, để không lấn các panel viền đôi.
+    let outer = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Plain)
+        .border_style(st.hint);
+    let area = {
+        let inner = outer.inner(area);
+        frame.render_widget(outer, area);
+        inner
+    };
+    let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
 
     let weeks = week_count(app.selected, app.opts.week_start);
     if body.width >= SIDE_BY_SIDE_WIDTH {
-        let grid_width = ((body.width - 2) * 55 / 100 / 7).clamp(7, 14) * 7;
-        let [grid, _, detail] = Layout::horizontal([
-            Constraint::Length(grid_width),
-            Constraint::Length(2),
-            Constraint::Min(0),
-        ])
-        .areas(body);
-        render_grid(frame, app, &st, grid);
-        render_detail(frame, app, &st, detail);
-    } else {
-        let cell_height = if body.height >= 1 + weeks * 3 + 6 {
-            3
+        // Lưới và sự kiện ở bên trái, chi tiết ở bên phải.
+        let cell_width = ((body.width * 52 / 100).saturating_sub(2) / 7).clamp(7, 12);
+        // Khung "Sự kiện" cần ít nhất 5 dòng (viền, dòng trống, 2 dòng chữ).
+        // Không đủ chỗ thì bỏ khung đó, và khung lịch tháng kéo dài tới đáy.
+        let natural = grid_height(weeks, 3);
+        let grid_rows = if body.height >= natural + EVENTS_MIN_HEIGHT {
+            natural
         } else {
-            2
+            body.height
         };
-        let [grid, detail] = Layout::vertical([
-            Constraint::Length(1 + weeks * cell_height),
+        let [left, _, right] = Layout::horizontal([
+            Constraint::Length(cell_width * 7 + 1),
+            Constraint::Length(1),
             Constraint::Min(0),
         ])
         .areas(body);
+        let [grid, events] =
+            Layout::vertical([Constraint::Length(grid_rows), Constraint::Min(0)]).areas(left);
         render_grid(frame, app, &st, grid);
-        render_detail(frame, app, &st, detail);
+        render_events(frame, app, &st, events);
+        render_detail(frame, app, &st, right, false);
+    } else {
+        // Màn hình hẹp: khung chi tiết ở dưới, và bảng phủ hết chiều rộng.
+        // Đủ chỗ thì có đường kẻ giữa các tuần và chừa ít nhất 12 dòng cho
+        // khung chi tiết. Khung chi tiết cần ít nhất 5 dòng; không đủ thì bỏ
+        // khung đó, và bảng kéo dài tới đáy.
+        let grid_rows = if body.height >= grid_height(weeks, 3) + 12 {
+            grid_height(weeks, 3)
+        } else if body.height >= grid_height(weeks, 2) + DETAIL_MIN_HEIGHT {
+            grid_height(weeks, 2)
+        } else {
+            body.height
+        };
+        let [grid, detail] =
+            Layout::vertical([Constraint::Length(grid_rows), Constraint::Min(0)]).areas(body);
+        render_grid(frame, app, &st, grid);
+        render_detail(frame, app, &st, detail, true);
     }
 
-    let hints = if footer.width >= 100 {
-        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · c lịch · t theme · o tùy chọn · ? · q thoát"
-    } else {
-        "c lịch · t theme · o tùy chọn · ? · q thoát"
-    };
-    frame.render_widget(
-        Paragraph::new(hints)
-            .style(st.hint)
-            .alignment(Alignment::Center),
-        footer,
-    );
+    render_footer(frame, app, &st, footer);
 
     if app.help {
-        render_help(frame, &st, area);
+        app.hits.clear();
+        render_help(frame, app, &st, area);
     }
     if app.picker.is_some() {
         // Bộ chọn theme nhận mọi cú bấm.
@@ -523,29 +554,6 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         app.hits.clear();
         calendar_page::render(frame, app, &st, area);
     }
-}
-
-fn render_title(frame: &mut Frame, app: &App, st: &Styles, area: Rect) {
-    let s = app.selected;
-    let lunar = solar_to_lunar(s);
-    let leap = if lunar.leap { " nhuận" } else { "" };
-    let lines = vec![
-        Line::styled(
-            format!("LỊCH ÂM DƯƠNG - THÁNG {}/{}", s.month, s.year),
-            st.title,
-        ),
-        Line::styled(
-            format!(
-                "Âm lịch {}/{}{leap} · Ngày {}, năm {}",
-                lunar.day,
-                lunar.month,
-                canchi::day(s.jd()).vi(),
-                canchi::year(lunar.year).vi()
-            ),
-            st.subtitle,
-        ),
-    ];
-    frame.render_widget(Paragraph::new(lines).alignment(Alignment::Center), area);
 }
 
 /// Vẽ một hàng nút ở giữa `area` và ghi vùng bấm của mỗi nút.
@@ -576,29 +584,52 @@ fn render_button_row(
     }
 }
 
-fn render_buttons(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
+/// Hàng nút ở cuối màn hình: các màn hình phụ, trợ giúp và thoát.
+fn render_footer(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let items = [
-        (" « Năm ", Action::Years(-1)),
-        (" ‹ Tháng ", Action::Months(-1)),
-        (" Hôm nay ", Action::Today),
-        (" Tháng › ", Action::Months(1)),
-        (" Năm » ", Action::Years(1)),
-        (" Lịch ", Action::OpenCalendars),
-        (" Tùy chọn ", Action::OpenOptions),
-        (" Theme ", Action::OpenPicker),
+        (" c Lịch ", Action::OpenCalendars),
+        (" o Tùy chọn ", Action::OpenOptions),
+        (" t Theme ", Action::OpenPicker),
+        (" ? Trợ giúp ", Action::ToggleHelp),
+        (" q Thoát ", Action::Quit),
     ]
     .map(|(label, action)| (label.to_string(), action, false));
     render_button_row(frame, app, st, area, &items);
 }
 
-fn render_months(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
-    let items: Vec<(String, Action, bool)> = (1..=12)
-        .map(|m| {
-            let label = format!("{:^4}", format!("T{m}"));
-            (label, Action::Month(m), m == app.selected.month)
-        })
-        .collect();
-    render_button_row(frame, app, st, area, &items);
+/// Hàng điều hướng ở đầu khung lịch tháng: « ‹ Tháng 12/2026 › » và Hôm nay.
+fn render_nav(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
+    let label = format!("Tháng {:02}/{}", app.selected.month, app.selected.year);
+    let parts: [(String, Option<Action>); 7] = [
+        (" « ".into(), Some(Action::Years(-1))),
+        (" ‹ ".into(), Some(Action::Months(-1))),
+        (format!("  {label}  "), None),
+        (" › ".into(), Some(Action::Months(1))),
+        (" » ".into(), Some(Action::Years(1))),
+        ("   ".into(), None),
+        (" Hôm nay ".into(), Some(Action::Today)),
+    ];
+    let total: u16 = parts
+        .iter()
+        .map(|(t, _)| t.chars().count() as u16)
+        .sum::<u16>()
+        + 2;
+    let mut x = area.x + area.width.saturating_sub(total) / 2;
+    for (i, (text, action)) in parts.iter().enumerate() {
+        let width = text.chars().count() as u16;
+        let rect = Rect::new(x, area.y, width, 1).intersection(area);
+        let style = match action {
+            Some(_) if app.hovered(rect) => st.button_hover,
+            Some(_) => st.button,
+            None => st.title,
+        };
+        frame.render_widget(Paragraph::new(text.as_str()).style(style), rect);
+        if let Some(action) = action {
+            app.hits.push((rect, *action));
+        }
+        // Một cột trống giữa « và ‹, giữa › và ».
+        x += width + u16::from(i == 0 || i == 3);
+    }
 }
 
 /// Cột (0..7) của ngày trong tuần (0 = Thứ Hai).
@@ -606,6 +637,22 @@ fn column(weekday: u8, start: WeekStart) -> u16 {
     match start {
         WeekStart::Monday => weekday as u16,
         WeekStart::Sunday => ((weekday + 1) % 7) as u16,
+    }
+}
+
+/// Chiều cao nhỏ nhất của khung "Sự kiện".
+const EVENTS_MIN_HEIGHT: u16 = 5;
+/// Chiều cao nhỏ nhất của khung "Chi tiết" khi nó ở dưới bảng.
+const DETAIL_MIN_HEIGHT: u16 = 5;
+
+/// Chiều cao khung lịch tháng: viền trên, một dòng trống, hàng điều hướng, một dòng trống, đường kẻ, hàng thứ,
+/// đường kẻ, các tuần (mỗi tuần 2 dòng), viền dưới. `cell_height` 3: có đường
+/// kẻ giữa các tuần; 2: không có (khi thiếu chỗ).
+fn grid_height(weeks: u16, cell_height: u16) -> u16 {
+    if cell_height >= 3 {
+        7 + weeks * 3
+    } else {
+        8 + weeks * 2
     }
 }
 
@@ -623,19 +670,112 @@ fn weekday_style(st: &Styles, weekday: u8) -> Style {
     }
 }
 
+/// Một đường kẻ ngang của bảng: `left`, rồi 7 ô nối bằng `mid`, rồi `right`.
+fn grid_rule(left: char, fill: char, mid: char, right: char, widths: &[u16; 7]) -> String {
+    let mut line = String::from(left);
+    for (i, w) in widths.iter().enumerate() {
+        line.push_str(&fill.to_string().repeat(*w as usize));
+        line.push(if i < 6 { mid } else { right });
+    }
+    line
+}
+
 fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     const NAMES: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
     let start = app.opts.week_start;
-    let cell_width = area.width / 7;
+    let (year, month) = (app.selected.year, app.selected.month);
     let weeks = week_count(app.selected, start);
-    let cell_height = (area.height.saturating_sub(1) / weeks).clamp(2, 3);
+    // Bảng phủ hết chiều rộng: 8 đường kẻ dọc, phần còn lại chia cho 7 cột;
+    // cột dư chia cho các cột đầu.
+    let inner = area.width.saturating_sub(8);
+    let cell = inner / 7;
+    let widths: [u16; 7] = std::array::from_fn(|c| cell + u16::from((c as u16) < inner % 7));
+    // Cột `c` bắt đầu ở `xs[c] + 1`; `xs[c]` là đường kẻ bên trái của nó.
+    let mut xs = [area.x; 8];
+    for c in 0..7 {
+        xs[c + 1] = xs[c] + widths[c] + 1;
+    }
+    // Thiếu chỗ thì bỏ hai dòng trống quanh hàng điều hướng.
+    let spaced = area.height >= grid_height(weeks, 2);
+    if cell < 5 || area.height + 2 < grid_height(weeks, 2) {
+        return;
+    }
+    let gap = u16::from(spaced);
+    // Các dòng cho tuần: phần còn lại sau các dòng đầu và viền dưới.
+    let avail = area.height - (6 + 2 * gap);
+    let ruled = avail >= weeks * 3 - 1;
+    let separators = if ruled { weeks - 1 } else { 0 };
+    // Mỗi tuần ít nhất 2 dòng; dòng dư chia đều cho các tuần đầu.
+    let per_week = (avail - separators) / weeks;
+    let extra = (avail - separators) % weeks;
+    let week_height = |week: u16| per_week + u16::from(week < extra);
+    let width = xs[7] - area.x + 1;
+    let x0 = area.x;
+    let buf = frame.buffer_mut();
+    let mut y = area.y;
+    // Viền ngoài là đường đôi, đường kẻ bên trong là đường đơn.
+    let mut rule = |y: u16, l: char, f: char, m: char, r: char| {
+        buf.set_string(x0, y, grid_rule(l, f, m, r, &widths), st.border);
+    };
+
+    // Viền trên và hàng điều hướng (không chia cột).
+    rule(y, '╔', '═', '═', '╗');
+    // Tiêu đề ở bên trái viền trên, như khung "Chi tiết" và "Sự kiện".
+    let name = " Lịch âm dương ";
+    let title_at = (width > name.chars().count() as u16 + 2).then_some(x0 + 1);
+    // Một dòng trống giữa tiêu đề và hàng điều hướng, và một dòng trống
+    // giữa hàng điều hướng và bảng ngày (khi đủ chỗ).
+    let nav_y = y + 1 + gap;
+    let mut framed_rows = vec![nav_y];
+    if spaced {
+        framed_rows.extend([nav_y - 1, nav_y + 1]);
+    }
+    let header_y = nav_y + 2 + gap;
+    rule(header_y - 1, '╟', '─', '┬', '╢');
+    rule(header_y + 1, '╟', '─', '┼', '╢');
+    y = header_y + 2;
+    let first_row = y;
+    // Dòng đầu của mỗi tuần, và các dòng kẻ giữa các tuần.
+    let mut week_top = Vec::new();
+    let mut rules = vec![header_y + 1];
+    let mut row = first_row;
+    for week in 0..weeks {
+        if ruled && week > 0 {
+            rule(row, '╟', '─', '┼', '╢');
+            rules.push(row);
+            row += 1;
+        }
+        week_top.push(row);
+        row += week_height(week);
+    }
+    let bottom = row;
+    rule(bottom, '╚', '═', '╧', '╝');
+    // Đường kẻ dọc.
+    let buf = frame.buffer_mut();
+    if let Some(x) = title_at {
+        buf.set_string(x, area.y, name, st.title);
+    }
+    for row in framed_rows {
+        buf.set_string(x0, row, "║", st.border);
+        buf.set_string(x0 + width - 1, row, "║", st.border);
+    }
+    for row in header_y..bottom {
+        if rules.contains(&row) {
+            continue;
+        }
+        for col in 0..=7u16 {
+            let line = if col == 0 || col == 7 { "║" } else { "│" };
+            buf.set_string(xs[col as usize], row, line, st.border);
+        }
+    }
+    render_nav(frame, app, st, Rect::new(x0 + 1, nav_y, width - 2, 1));
 
     for col in 0..7u16 {
         let weekday = match start {
             WeekStart::Monday => col as u8,
             WeekStart::Sunday => ((col + 6) % 7) as u8,
         };
-        let rect = Rect::new(area.x + col * cell_width, area.y, cell_width, 1);
+        let rect = Rect::new(xs[col as usize] + 1, header_y, widths[col as usize], 1);
         let style = weekday_style(st, weekday).add_modifier(Modifier::BOLD);
         frame.render_widget(
             Paragraph::new(NAMES[weekday as usize])
@@ -645,96 +785,135 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         );
     }
 
-    let (year, month) = (app.selected.year, app.selected.month);
     let offset = column(SolarDate::new(year, month, 1).weekday(), start);
     for day in 1..=days_in_month(year, month) {
         let date = SolarDate::new(year, month, day);
         let index = offset + day as u16 - 1;
         let (row, col) = (index / 7, index % 7);
-        let cell = Rect::new(
-            area.x + col * cell_width,
-            area.y + 1 + row * cell_height,
-            cell_width.saturating_sub(1),
-            cell_height,
-        )
-        .intersection(area);
-
-        let lunar = solar_to_lunar(date);
-        let mark = match lunar.day {
-            1 => "★",
-            15 => "✦",
-            _ => "",
-        };
-        let leap = if lunar.leap { "n" } else { "" };
-        let lunar_text = format!("{}/{}{leap}{mark}", lunar.day, lunar.month);
-        let base = if app.calendars.is_day_off(date) {
-            st.sunday
-        } else {
-            weekday_style(st, date.weekday())
-        };
-        let dots = app.calendars.dots(date);
-        let cell_style = if date == app.selected {
-            Some(st.selected)
-        } else if date == app.opts.today {
-            Some(st.today)
-        } else if app.hovered(cell) {
-            Some(Style::new().add_modifier(Modifier::REVERSED))
-        } else {
-            None
-        };
-        let lunar_style = if !mark.is_empty() {
-            st.special
-        } else if date.weekday() >= 5 {
-            base
-        } else {
-            st.lunar
-        };
-        let (day_style, lunar_style) = match cell_style {
-            Some(_) => (Style::new().add_modifier(Modifier::BOLD), Style::new()),
-            None => (base.add_modifier(Modifier::BOLD), lunar_style),
-        };
-        let mut first = vec![Span::styled(format!("{day:02}"), day_style)];
-        if !dots.is_empty() {
-            first.push(Span::raw(" "));
-            for colour in &dots {
-                let style = match cell_style {
-                    Some(_) => Style::new(),
-                    None => Style::new().fg(colour.to_ratatui(app.opts.truecolor)),
-                };
-                first.push(Span::styled("•", style));
-            }
-        }
-        let lines = vec![Line::from(first), Line::styled(lunar_text, lunar_style)];
-        let mut paragraph = Paragraph::new(lines).alignment(Alignment::Center);
-        if let Some(style) = cell_style {
-            paragraph = paragraph.style(style);
-        }
-        frame.render_widget(paragraph, cell);
-        app.hits.push((cell, Action::Select(date)));
+        let rect = Rect::new(
+            xs[col as usize] + 1,
+            week_top[row as usize],
+            widths[col as usize],
+            week_height(row),
+        );
+        render_day_cell(frame, app, st, rect, date);
     }
 }
 
-fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
+/// Một ô ngày: số ngày (ở giữa) và chấm sự kiện (bên phải) ở dòng đầu, ngày âm ở dòng sau.
+fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, date: SolarDate) {
+    let lunar = solar_to_lunar(date);
+    let mark = match lunar.day {
+        1 => "★",
+        15 => "✦",
+        _ => "",
+    };
+    let leap = if lunar.leap { "n" } else { "" };
+    let lunar_text = format!("{}/{}{leap}{mark}", lunar.day, lunar.month);
+    let base = if app.calendars.is_day_off(date) {
+        st.sunday
+    } else {
+        weekday_style(st, date.weekday())
+    };
+    let cell_style = if date == app.selected {
+        Some(st.selected)
+    } else if date == app.opts.today {
+        Some(st.today)
+    } else if app.hovered(cell) {
+        Some(Style::new().add_modifier(Modifier::REVERSED))
+    } else {
+        None
+    };
+    let lunar_style = if !mark.is_empty() {
+        st.special
+    } else if date.weekday() >= 5 {
+        base
+    } else {
+        st.lunar
+    };
+    let (day_style, lunar_style) = match cell_style {
+        Some(_) => (Style::new().add_modifier(Modifier::BOLD), Style::new()),
+        None => (base.add_modifier(Modifier::BOLD), lunar_style),
+    };
+
+    let width = cell.width as usize;
+    let number_at = width.saturating_sub(2) / 2;
+    let dots = app.calendars.dots(date);
+    let room = width.saturating_sub(number_at + 3);
+    let dots = &dots[..dots.len().min(room)];
+    // Chấm đứng ngay sau số ngày, cách một cột.
+    let dots_at = (number_at + 3).min(width - dots.len());
+    let mut first = vec![
+        Span::raw(" ".repeat(number_at)),
+        Span::styled(format!("{:02}", date.day), day_style),
+        Span::raw(" ".repeat(dots_at.saturating_sub(number_at + 2))),
+    ];
+    for colour in dots {
+        let style = match cell_style {
+            Some(_) => Style::new(),
+            None => Style::new().fg(colour.to_ratatui(app.opts.truecolor)),
+        };
+        first.push(Span::styled("•", style));
+    }
+    // Ô có thể cao hơn 2 dòng khi khung lịch kéo dài: tô nền cả ô.
+    if let Some(style) = cell_style {
+        frame.render_widget(Block::new().style(style), cell);
+    }
+    let top = Rect::new(cell.x, cell.y, cell.width, 1);
+    let bottom = Rect::new(cell.x, cell.y + 1, cell.width, 1);
+    let mut number = Paragraph::new(Line::from(first));
+    let mut lunar_line =
+        Paragraph::new(Span::styled(lunar_text, lunar_style)).alignment(Alignment::Center);
+    if let Some(style) = cell_style {
+        number = number.style(style);
+        lunar_line = lunar_line.style(style);
+    }
+    frame.render_widget(number, top);
+    frame.render_widget(lunar_line, bottom);
+    app.hits.push((cell, Action::Select(date)));
+}
+
+fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     if area.height < 3 {
         return;
     }
-    let opts = PrintOptions {
-        color: false,
-        ..app.opts.clone()
-    };
-    let text = print::day(app.selected, &opts, &app.calendars);
-    let lines: Vec<Line> = text.lines().map(|l| Line::raw(l.to_string())).collect();
-    app.detail_lines = lines.len() as u16;
-    app.detail_area = area;
     let block = Block::new()
         .borders(Borders::ALL)
+        .border_type(BorderType::Double)
         .border_style(st.border)
-        .title(Span::styled(" Chi tiết ", st.title));
+        .title(Span::styled(" Sự kiện ", st.title))
+        .padding(Padding::new(1, 1, 1, 0));
+    let inner = block.inner(area);
+    let lines = detail::event_lines(app, st, inner.width as usize);
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// Khung "Chi tiết". `with_events`: thêm sự kiện vào cuối (khi màn hình hẹp).
+fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect, with_events: bool) {
+    if area.height < 3 {
+        return;
+    }
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .border_style(st.border)
+        .title(Span::styled(" Chi tiết ", st.title))
+        .padding(Padding::new(1, 1, 1, 0));
+    let inner = block.inner(area);
+    let width = inner.width as usize;
+    let mut lines = detail::almanac_lines(app, st, width);
+    if with_events {
+        lines.push(Line::raw(""));
+        lines.push(Line::styled("Sự kiện", st.title));
+        lines.extend(detail::event_lines(app, st, width));
+    }
+    app.detail_lines = (lines.len() as u16)
+        .saturating_sub(inner.height)
+        .saturating_add(1);
+    app.detail_area = area;
     frame.render_widget(
         Paragraph::new(lines)
-            .style(st.text)
             .block(block)
-            .wrap(Wrap { trim: false })
             .scroll((app.detail_scroll, 0)),
         area,
     );
@@ -752,7 +931,33 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     )
 }
 
-fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
+/// Vẽ khung của một hộp thoại: nền trống, viền đôi, tiêu đề bên trái và nút
+/// `[x]` bên phải. Ghi lại vùng của hộp thoại: bấm bên ngoài thì đóng nó.
+/// Trả về vùng bên trong.
+fn dialog_frame(frame: &mut Frame, app: &mut App, st: &Styles, rect: Rect, title: &str) -> Rect {
+    frame.render_widget(Clear, rect);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .border_style(st.border)
+        .title(Span::styled(format!(" {title} "), st.title));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    if rect.width >= title.chars().count() as u16 + 10 {
+        let close = Rect::new(rect.x + rect.width - 5, rect.y, 3, 1);
+        let style = if app.hovered(close) {
+            st.button_hover
+        } else {
+            st.title
+        };
+        frame.render_widget(Paragraph::new("[x]").style(style), close);
+        app.hits.push((close, Action::Close));
+    }
+    app.dialog = Some(rect);
+    inner
+}
+
+fn render_help(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let rows = [
         ("← →", "ngày trước / ngày sau"),
         ("↑ ↓", "tuần trước / tuần sau"),
@@ -764,7 +969,8 @@ fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
         ("o", "tùy chọn"),
         ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
         ("?", "đóng trợ giúp"),
-        ("q, Esc", "thoát"),
+        ("Esc", "đóng hộp thoại; thoát khi không có hộp thoại"),
+        ("q", "thoát"),
     ];
     let lines: Vec<Line> = rows
         .iter()
@@ -776,12 +982,8 @@ fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
         })
         .collect();
     let rect = centered(area, 56, lines.len() as u16 + 2);
-    frame.render_widget(Clear, rect);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_style(st.border)
-        .title(Span::styled(" Trợ giúp ", st.title));
-    frame.render_widget(Paragraph::new(lines).block(block), rect);
+    let inner = dialog_frame(frame, app, st, rect, "Trợ giúp");
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
@@ -803,13 +1005,7 @@ fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     }
     let scroll = picker.scroll;
 
-    frame.render_widget(Clear, rect);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_style(st.border)
-        .title(Span::styled(" Theme ", st.title));
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let inner = dialog_frame(frame, app, st, rect, "Theme");
 
     for (row, index) in (scroll..count).take(visible).enumerate() {
         let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
@@ -826,10 +1022,7 @@ fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     }
 
     let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [
-        (" Enter Áp dụng ".to_string(), Action::PickerApply, false),
-        (" Esc Hủy ".to_string(), Action::Close, false),
-    ];
+    let items = [(" Enter Áp dụng ".to_string(), Action::PickerApply, false)];
     render_button_row(frame, app, st, buttons, &items);
 }
 
@@ -982,7 +1175,8 @@ mod tests {
     fn renders_side_by_side_and_clicks() {
         let mut app = app();
         let screen = draw(&mut app, 120, 30);
-        assert!(screen.contains("LỊCH ÂM DƯƠNG - THÁNG 12/2026"));
+        assert!(screen.contains("╔ Lịch âm dương ═"));
+        assert!(screen.contains("Tháng 12/2026"));
         assert!(screen.contains(" Hôm nay "));
         assert!(screen.contains("Chi tiết"));
         assert!(screen.contains("Ngày Kỷ Tỵ"));
@@ -1007,7 +1201,7 @@ mod tests {
     fn too_small() {
         let mut app = app();
         let screen = draw(&mut app, 40, 15);
-        assert!(screen.contains("Cửa sổ quá nhỏ (cần ≥ 50×20)"));
+        assert!(screen.contains("Cửa sổ quá nhỏ (cần ≥ 50×21)"));
     }
 
     #[test]
@@ -1176,5 +1370,164 @@ mod tests {
         app.apply(Action::OptionToggle(1));
         assert!(app.config.show_cjk() && !app.opts.cjk);
         assert!(draw(&mut app, 100, 30).contains("--no-cjk"));
+    }
+
+    #[test]
+    #[ignore = "in màn hình để xem bằng mắt"]
+    fn snapshot() {
+        let dir = std::env::temp_dir().join(format!("lich-snap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("demo.ics");
+        std::fs::write(&file, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;VALUE=DATE:20261224\r\nSUMMARY:Đêm Giáng sinh\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nDTSTART:20261222T090000\r\nDTEND:20261222T103000\r\nSUMMARY:Họp nhóm\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").unwrap();
+        let mut config = Config::in_memory();
+        config
+            .add_user_calendar(&crate::config::UserCalendar {
+                name: "Demo".into(),
+                source: file.to_string_lossy().into(),
+                color: Some("#e5c07b".into()),
+                enabled: true,
+            })
+            .unwrap();
+        let mut app = app();
+        app.calendars = Calendars::load(crate::calendars::configured(&config), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        app.selected = SolarDate::new(2026, 12, 22);
+        if std::env::var("OPEN").is_ok() {
+            app.apply(Action::OpenOptions);
+        }
+        let w: u16 = std::env::var("W")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(160);
+        let h: u16 = std::env::var("H")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(40);
+        println!("{}", draw(&mut app, w, h));
+    }
+
+    #[test]
+    fn month_label_has_two_digits_and_buttons_stay_put() {
+        let mut app = app();
+        let column_of = |screen: &str, needle: &str| {
+            let line = screen.lines().find(|l| l.contains("Hôm nay")).unwrap();
+            line.find(needle).unwrap()
+        };
+        app.selected = SolarDate::new(2026, 9, 15);
+        let september = draw(&mut app, 110, 36);
+        assert!(september.contains("Tháng 09/2026"));
+        app.selected = SolarDate::new(2026, 10, 15);
+        let october = draw(&mut app, 110, 36);
+        assert_eq!(column_of(&september, "»"), column_of(&october, "»"));
+        assert_eq!(
+            column_of(&september, "Hôm nay"),
+            column_of(&october, "Hôm nay")
+        );
+    }
+
+    #[test]
+    fn left_and_right_panels_end_on_the_same_row() {
+        for height in MIN_HEIGHT..=40 {
+            for date in [SolarDate::new(2026, 12, 22), SolarDate::new(2026, 8, 15)] {
+                let mut app = app();
+                app.selected = date;
+                let screen = draw(&mut app, 110, height);
+                let lines: Vec<&str> = screen.lines().collect();
+                // Góc dưới trái của cột trái và góc dưới phải của khung "Chi tiết".
+                let left = lines
+                    .iter()
+                    .rposition(|l| l.chars().take(50).any(|c| c == '╚'))
+                    .unwrap();
+                let right = lines
+                    .iter()
+                    .rposition(|l| l.trim_end().ends_with("╝│"))
+                    .unwrap();
+                assert_eq!(left, right, "cao {height}, ngày {date:?}\n{screen}");
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_layout_fills_width_and_height() {
+        for width in MIN_WIDTH..SIDE_BY_SIDE_WIDTH {
+            for height in [MIN_HEIGHT, 26, 40] {
+                let mut app = app();
+                app.selected = SolarDate::new(2026, 8, 15);
+                let screen = draw(&mut app, width, height);
+                let lines: Vec<&str> = screen.lines().collect();
+                // Bảng nằm sát hai cạnh của khung ngoài.
+                let top = lines.iter().find(|l| l.contains("Lịch âm dương")).unwrap();
+                let inside: String = top.chars().skip(1).take(width as usize - 2).collect();
+                assert!(
+                    inside.starts_with('╔') && inside.ends_with('╗'),
+                    "rộng {width}, cao {height}\n{screen}"
+                );
+                // Khung cuối cùng (bảng hoặc chi tiết) chạm đáy, ngay trên hàng nút.
+                let last_box = lines[height as usize - 3];
+                assert!(
+                    last_box.chars().nth(1) == Some('╚'),
+                    "rộng {width}, cao {height}\n{screen}"
+                );
+            }
+        }
+    }
+
+    fn click_at(app: &mut App, column: u16, row: u16) {
+        let event = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        if let Some(action) = app.mouse_action(event) {
+            app.apply(action);
+        }
+    }
+
+    fn dialog_is_open(app: &App) -> bool {
+        app.help || app.picker.is_some() || app.options.is_some() || app.page.is_some()
+    }
+
+    #[test]
+    fn dialogs_close_with_x_or_outside_click() {
+        let openers = [
+            Action::ToggleHelp,
+            Action::OpenPicker,
+            Action::OpenOptions,
+            Action::OpenCalendars,
+        ];
+        for open in openers {
+            // Nút [x].
+            let mut app = app();
+            app.apply(open);
+            let screen = draw(&mut app, 120, 40);
+            assert!(screen.contains("[x]"), "{open:?}");
+            assert!(!screen.contains("Esc Đóng") && !screen.contains("Esc Hủy"));
+            click(&mut app, Action::Close);
+            assert!(!dialog_is_open(&app) && !app.quit, "{open:?} [x]");
+
+            // Bấm bên trong không đóng; bấm bên ngoài thì đóng.
+            app.apply(open);
+            draw(&mut app, 120, 40);
+            let rect = app.dialog.unwrap();
+            click_at(&mut app, rect.x + 1, rect.y + rect.height / 2);
+            assert!(dialog_is_open(&app), "{open:?} bên trong");
+            draw(&mut app, 120, 40);
+            click_at(&mut app, 0, 0);
+            assert!(!dialog_is_open(&app) && !app.quit, "{open:?} bên ngoài");
+        }
+    }
+
+    #[test]
+    fn outside_click_cancels_theme_preview() {
+        let mut app = app();
+        let original = app.theme().id;
+        app.apply(Action::OpenPicker);
+        app.apply(Action::PickerMove(1));
+        assert_ne!(app.theme().id, original);
+        draw(&mut app, 120, 40);
+        click_at(&mut app, 0, 0);
+        assert_eq!(app.theme().id, original);
+        assert!(app.config.theme().is_none());
     }
 }

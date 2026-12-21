@@ -4,9 +4,9 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
-use super::{Action, App, Styles, centered, render_button_row};
+use super::{Action, App, Styles, centered, dialog_frame, render_button_row};
 use crate::print::WeekStart;
 
 /// Số tùy chọn.
@@ -61,7 +61,7 @@ impl App {
 
 pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let cursor = app.options.unwrap_or(0);
-    let check = |on: bool| if on { "[x]" } else { "[ ]" };
+    let check = |on: bool| if on { "[✓]" } else { "[ ]" };
     let week = match app.opts.week_start {
         WeekStart::Monday => "‹ Thứ Hai ›",
         WeekStart::Sunday => "‹ Chủ nhật ›",
@@ -84,13 +84,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
     ];
 
     let rect = centered(area, 52, rows.len() as u16 + 5);
-    frame.render_widget(Clear, rect);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_style(st.border)
-        .title(Span::styled(" Tùy chọn ", st.title));
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let inner = dialog_frame(frame, app, st, rect, "Tùy chọn");
     if inner.height < rows.len() as u16 + 2 {
         return;
     }
@@ -111,13 +105,10 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
     }
 
     let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [
-        (
-            " Space Đổi ".to_string(),
-            Action::OptionToggle(cursor),
-            false,
-        ),
-        (" Esc Đóng ".to_string(), Action::Close, false),
-    ];
+    let items = [(
+        " Space Đổi ".to_string(),
+        Action::OptionToggle(cursor),
+        false,
+    )];
     render_button_row(frame, app, st, buttons, &items);
 }

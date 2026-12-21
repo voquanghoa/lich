@@ -30,12 +30,6 @@ pub fn add_years(date: SolarDate, n: i32) -> SolarDate {
     add_months(date, n * 12)
 }
 
-/// Ngày `date.day` trong tháng `month` cùng năm, hoặc ngày cuối tháng.
-pub fn with_month(date: SolarDate, month: u32) -> SolarDate {
-    let day = date.day.min(days_in_month(date.year, month));
-    SolarDate::new(date.year, month, day)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

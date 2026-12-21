@@ -29,6 +29,10 @@
 			"fg": "#d8dee9"
 		}
 	},
+	"calendar": {
+		"saturday": "#88c0d0",
+		"sunday": "#d08770"
+	},
 	"footer": {
 		"fg": "fg"
 	}

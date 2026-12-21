@@ -7,9 +7,9 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 
-use super::{Action, App, Styles, centered, render_button_row};
+use super::{Action, App, Styles, centered, dialog_frame, render_button_row};
 use crate::calendars::{self, CalendarInfo, Calendars};
 use crate::colour::Colour;
 use crate::config::UserCalendar;
@@ -448,7 +448,7 @@ fn tail(text: &str, width: usize) -> String {
 
 fn row_line(app: &App, st: &Styles, index: usize, width: usize, selected: bool) -> Line<'static> {
     let cal = &app.calendars.list[index];
-    let check = if cal.enabled { "[x]" } else { "[ ]" };
+    let check = if cal.enabled { "[✓]" } else { "[ ]" };
     let (state, error) = app.calendar_state(index);
     let name_width = width.saturating_sub(state.chars().count() + 9).max(8);
     let name = tail(&cal.name, name_width);
@@ -482,13 +482,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
         count + 4 + usize::from(users == 0)
     };
     let rect = centered(area, 78, body_rows as u16 + 5);
-    frame.render_widget(Clear, rect);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_style(st.border)
-        .title(Span::styled(" Lịch ", st.title));
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let inner = dialog_frame(frame, app, st, rect, "Lịch");
     if inner.height < 4 {
         return;
     }
@@ -551,7 +545,6 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
         ]
         .into_iter()
         .map(|(label, a)| (label.to_string(), Action::Calendar(a), false))
-        .chain([(" Esc Đóng ".to_string(), Action::Close, false)])
         .collect();
         render_button_row(frame, app, st, buttons, &items);
     }
@@ -611,13 +604,10 @@ fn render_form(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect) {
         );
     }
     let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [
-        (
-            " Enter Lưu ".to_string(),
-            Action::Calendar(CalendarAction::FormSave),
-            false,
-        ),
-        (" Esc Hủy ".to_string(), Action::Close, false),
-    ];
+    let items = [(
+        " Enter Lưu ".to_string(),
+        Action::Calendar(CalendarAction::FormSave),
+        false,
+    )];
     render_button_row(frame, app, st, buttons, &items);
 }

@@ -9,6 +9,11 @@ use serde::Deserialize;
 
 use crate::colour::Colour;
 
+/// Màu mặc định của Thứ Bảy: xanh dương dịu, để chỉ Chủ nhật và ngày nghỉ có màu ấm.
+const DEFAULT_SATURDAY: Colour = Colour::Rgb(0x7a, 0xa2, 0xf7);
+/// Màu mặc định của Chủ nhật và ngày nghỉ: cam san hô, dịu mắt hơn màu đỏ ANSI.
+const DEFAULT_SUNDAY: Colour = Colour::Rgb(0xf7, 0x8c, 0x6c);
+
 /// Theme mặc định.
 pub const DEFAULT_THEME: &str = "parallax";
 
@@ -164,8 +169,8 @@ impl Theme {
             text: get(table.fg.as_ref()),
             border: table_border,
             hint: get(raw.footer.as_ref().and_then(|f| f.fg.as_ref())),
-            saturday: colour(cal.saturday.as_ref()).unwrap_or(Colour::Ansi(1)),
-            sunday: colour(cal.sunday.as_ref()).unwrap_or(Colour::Ansi(9)),
+            saturday: colour(cal.saturday.as_ref()).unwrap_or(DEFAULT_SATURDAY),
+            sunday: colour(cal.sunday.as_ref()).unwrap_or(DEFAULT_SUNDAY),
             lunar: colour(cal.lunar.as_ref()).unwrap_or(Colour::Default),
             special: colour(cal.special.as_ref()).unwrap_or(chart_fg),
             accent: chart_border,
@@ -227,7 +232,7 @@ mod tests {
         assert_eq!(theme.title, Colour::Rgb(0xa5, 0x37, 0xfd));
         assert_eq!(theme.selected.bg, Colour::Rgb(0xa5, 0x37, 0xfd));
         assert_eq!(theme.accent, Colour::Rgb(0x00, 0xeb, 0xbe));
-        assert_eq!(theme.sunday, Colour::Ansi(9));
+        assert_eq!(theme.sunday, DEFAULT_SUNDAY);
         assert_eq!(theme.today, None);
     }
 
