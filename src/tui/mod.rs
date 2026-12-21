@@ -24,7 +24,6 @@ pub use calendar_page::CalendarAction;
 use calendar_page::CalendarPage;
 
 use crate::calendars::{Calendars, UpdateResult};
-use crate::canchi;
 use crate::config::Config;
 use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
 use crate::nav;
@@ -463,14 +462,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         frame.render_widget(outer, area);
         inner
     };
-    let [title, body, footer] = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Min(0),
-        Constraint::Length(1),
-    ])
-    .areas(area);
-
-    render_title(frame, app, &st, title);
+    let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
 
     let weeks = week_count(app.selected, app.opts.week_start);
     if body.width >= SIDE_BY_SIDE_WIDTH {
@@ -538,29 +530,6 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         app.hits.clear();
         calendar_page::render(frame, app, &st, area);
     }
-}
-
-fn render_title(frame: &mut Frame, app: &App, st: &Styles, area: Rect) {
-    let s = app.selected;
-    let lunar = solar_to_lunar(s);
-    let leap = if lunar.leap { " nhuận" } else { "" };
-    let lines = vec![
-        Line::styled(
-            format!("LỊCH ÂM DƯƠNG - THÁNG {:02}/{}", s.month, s.year),
-            st.title,
-        ),
-        Line::styled(
-            format!(
-                "Âm lịch {}/{}{leap} · Ngày {}, năm {}",
-                lunar.day,
-                lunar.month,
-                canchi::day(s.jd()).vi(),
-                canchi::year(lunar.year).vi()
-            ),
-            st.subtitle,
-        ),
-    ];
-    frame.render_widget(Paragraph::new(lines).alignment(Alignment::Center), area);
 }
 
 /// Vẽ một hàng nút ở giữa `area` và ghi vùng bấm của mỗi nút.
@@ -705,6 +674,13 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
 
     // Viền trên và hàng điều hướng (không chia cột).
     rule(y, '╔', '═', '═', '╗');
+    // Tên app ở giữa viền trên của khung lịch tháng.
+    let name = " LỊCH ÂM DƯƠNG ";
+    let mut title_at = None;
+    let name_width = name.chars().count() as u16;
+    if width > name_width + 4 {
+        title_at = Some(x0 + (width - name_width) / 2);
+    }
     let nav_y = y + 1;
     rule(y + 2, '╟', '─', '┬', '╢');
     rule(y + 4, '╟', '─', '┼', '╢');
@@ -722,6 +698,9 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     rule(bottom, '╚', '═', '╧', '╝');
     // Đường kẻ dọc.
     let buf = frame.buffer_mut();
+    if let Some(x) = title_at {
+        buf.set_string(x, area.y, name, st.title);
+    }
     buf.set_string(x0, nav_y, "║", st.border);
     buf.set_string(x0 + width - 1, nav_y, "║", st.border);
     for row in header_y..bottom {
@@ -1119,7 +1098,8 @@ mod tests {
     fn renders_side_by_side_and_clicks() {
         let mut app = app();
         let screen = draw(&mut app, 120, 30);
-        assert!(screen.contains("LỊCH ÂM DƯƠNG - THÁNG 12/2026"));
+        assert!(screen.contains(" LỊCH ÂM DƯƠNG "));
+        assert!(screen.contains("Tháng 12/2026"));
         assert!(screen.contains(" Hôm nay "));
         assert!(screen.contains("Chi tiết"));
         assert!(screen.contains("Ngày Kỷ Tỵ"));
