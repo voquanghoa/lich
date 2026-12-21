@@ -453,11 +453,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         return;
     }
 
-    // Khung ngoài cùng: đường liền đậm quanh toàn bộ giao diện.
+    // Khung ngoài cùng: đường mảnh, màu nhạt, để không lấn các panel viền đôi.
     let outer = Block::new()
         .borders(Borders::ALL)
-        .border_type(BorderType::Thick)
-        .border_style(st.border);
+        .border_type(BorderType::Plain)
+        .border_style(st.hint);
     let area = {
         let inner = outer.inner(area);
         frame.render_widget(outer, area);
