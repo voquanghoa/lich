@@ -1,4 +1,4 @@
-//! Chế độ tương tác: lưới tháng, khung chi tiết, phím và chuột.
+//! Chế độ tương tác: lưới tháng, khung chi tiết, bộ chọn theme, phím và chuột.
 
 use std::io;
 
@@ -9,20 +9,24 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::execute;
 use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 
 use crate::canchi;
+use crate::config::Config;
 use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
 use crate::nav;
 use crate::print::{self, PrintOptions, WeekStart};
+use crate::theme::{Pair, Theme};
 
 /// Kích thước terminal nhỏ nhất.
 const MIN_WIDTH: u16 = 50;
 const MIN_HEIGHT: u16 = 20;
 /// Chiều rộng nhỏ nhất để đặt lưới và khung chi tiết cạnh nhau.
 const SIDE_BY_SIDE_WIDTH: u16 = 100;
+/// Chiều rộng của bộ chọn theme.
+const PICKER_WIDTH: u16 = 32;
 
 /// Một hành động của người dùng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,9 +39,25 @@ pub enum Action {
     Select(SolarDate),
     ScrollDetail(i32),
     ToggleHelp,
+    OpenPicker,
+    /// Di chuyển trong bộ chọn theme và xem trước theme.
+    PickerMove(i32),
+    /// Chọn (xem trước) theme thứ `n` trong bộ chọn.
+    PickerPick(usize),
+    /// Áp dụng và lưu theme đang xem trước.
+    PickerApply,
     /// `Esc`: đóng màn hình phụ, hoặc thoát nếu không có màn hình phụ.
     Close,
     Quit,
+}
+
+/// Bộ chọn theme đang mở.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Picker {
+    /// Theme đang dùng khi mở bộ chọn; `Esc` quay lại theme này.
+    original: usize,
+    /// Dòng đầu tiên đang hiện trong danh sách.
+    scroll: usize,
 }
 
 /// Trạng thái của chế độ tương tác.
@@ -46,6 +66,12 @@ pub struct App {
     pub opts: PrintOptions,
     pub help: bool,
     pub quit: bool,
+    themes: Vec<Theme>,
+    /// Theme đang dùng (hoặc đang xem trước), là chỉ số trong `themes`.
+    theme: usize,
+    picker: Option<Picker>,
+    /// Theme cần lưu vào config, sau khi người dùng áp dụng trong bộ chọn.
+    pub pending_save: Option<&'static str>,
     detail_scroll: u16,
     detail_lines: u16,
     hover: Option<Position>,
@@ -55,18 +81,37 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(opts: PrintOptions) -> Self {
+    /// `opts.theme` phải là một trong `themes`.
+    pub fn new(opts: PrintOptions, themes: Vec<Theme>) -> Self {
+        let theme = themes
+            .iter()
+            .position(|t| t.id == opts.theme.id)
+            .unwrap_or(0);
         Self {
             selected: opts.today,
             opts,
             help: false,
             quit: false,
+            themes,
+            theme,
+            picker: None,
+            pending_save: None,
             detail_scroll: 0,
             detail_lines: 0,
             hover: None,
             hits: Vec::new(),
             detail_area: Rect::default(),
         }
+    }
+
+    /// Theme đang dùng.
+    pub fn theme(&self) -> &Theme {
+        &self.themes[self.theme]
+    }
+
+    fn set_theme(&mut self, index: usize) {
+        self.theme = index.min(self.themes.len() - 1);
+        self.opts.theme = self.themes[self.theme].clone();
     }
 
     pub fn apply(&mut self, action: Action) {
@@ -83,8 +128,34 @@ impl App {
                 self.detail_scroll = (self.detail_scroll as i32 + n).clamp(0, max) as u16;
             }
             Action::ToggleHelp => self.help = !self.help,
-            Action::Close if self.help => self.help = false,
-            Action::Close | Action::Quit => self.quit = true,
+            Action::OpenPicker => {
+                self.help = false;
+                self.picker = Some(Picker {
+                    original: self.theme,
+                    scroll: 0,
+                });
+            }
+            Action::PickerMove(n) => {
+                let last = self.themes.len() as i64 - 1;
+                let index = (self.theme as i64 + n as i64).clamp(0, last);
+                self.set_theme(index as usize);
+            }
+            Action::PickerPick(index) => self.set_theme(index),
+            Action::PickerApply => {
+                if self.picker.take().is_some() {
+                    self.pending_save = Some(self.theme().id);
+                }
+            }
+            Action::Close => {
+                if let Some(picker) = self.picker.take() {
+                    self.set_theme(picker.original);
+                } else if self.help {
+                    self.help = false;
+                } else {
+                    self.quit = true;
+                }
+            }
+            Action::Quit => self.quit = true,
         }
     }
 
@@ -96,9 +167,23 @@ impl App {
     }
 
     /// Hành động của một phím.
-    pub fn key_action(key: KeyEvent) -> Option<Action> {
+    pub fn key_action(&self, key: KeyEvent) -> Option<Action> {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && key.code == KeyCode::Char('c') {
+            return Some(Action::Quit);
+        }
+        if self.picker.is_some() {
+            return match key.code {
+                KeyCode::Up | KeyCode::Char('k') => Some(Action::PickerMove(-1)),
+                KeyCode::Down | KeyCode::Char('j') => Some(Action::PickerMove(1)),
+                KeyCode::Home => Some(Action::PickerMove(-(self.themes.len() as i32))),
+                KeyCode::End => Some(Action::PickerMove(self.themes.len() as i32)),
+                KeyCode::Enter => Some(Action::PickerApply),
+                KeyCode::Esc | KeyCode::Char('q' | 't' | 'T') => Some(Action::Close),
+                _ => None,
+            };
+        }
         Some(match key.code {
             KeyCode::Left if shift => Action::Years(-1),
             KeyCode::Right if shift => Action::Years(1),
@@ -110,7 +195,7 @@ impl App {
             KeyCode::Down => Action::Days(7),
             KeyCode::Home | KeyCode::Char('.') => Action::Today,
             KeyCode::Char('?') => Action::ToggleHelp,
-            KeyCode::Char('c') if ctrl => Action::Quit,
+            KeyCode::Char('t' | 'T') => Action::OpenPicker,
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Esc => Action::Close,
             _ => return None,
@@ -120,13 +205,17 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
+        if self.picker.is_some() {
+            return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
+                MouseEventKind::ScrollUp => Some(Action::PickerMove(-1)),
+                MouseEventKind::ScrollDown => Some(Action::PickerMove(1)),
+                _ => None,
+            };
+        }
         let in_detail = self.detail_area.contains(pos);
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => self
-                .hits
-                .iter()
-                .find(|(rect, _)| rect.contains(pos))
-                .map(|&(_, action)| action),
+            MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
             MouseEventKind::ScrollUp if in_detail => Some(Action::ScrollDetail(-1)),
             MouseEventKind::ScrollDown if in_detail => Some(Action::ScrollDetail(1)),
             MouseEventKind::ScrollUp => Some(Action::Months(-1)),
@@ -135,13 +224,23 @@ impl App {
         }
     }
 
+    /// Vùng bấm trên cùng tại `pos`.
+    fn hit(&self, pos: Position) -> Option<Action> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|(rect, _)| rect.contains(pos))
+            .map(|&(_, action)| action)
+    }
+
     fn hovered(&self, rect: Rect) -> bool {
         self.hover.is_some_and(|p| rect.contains(p))
     }
 }
 
 /// Chạy chế độ tương tác cho đến khi người dùng thoát.
-pub fn run(app: &mut App) -> io::Result<()> {
+/// Theme được áp dụng trong bộ chọn được lưu vào `config`.
+pub fn run(app: &mut App, config: &mut Config) -> io::Result<()> {
     let mut terminal = ratatui::init();
     execute!(io::stdout(), EnableMouseCapture)?;
     let result: io::Result<()> = (|| {
@@ -149,7 +248,7 @@ pub fn run(app: &mut App) -> io::Result<()> {
             terminal.draw(|frame| render(frame, app))?;
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    if let Some(action) = App::key_action(key) {
+                    if let Some(action) = app.key_action(key) {
                         app.apply(action);
                     }
                 }
@@ -162,6 +261,10 @@ pub fn run(app: &mut App) -> io::Result<()> {
                 }
                 _ => {}
             }
+            if let Some(id) = app.pending_save.take() {
+                // Lưu thất bại thì theme vẫn dùng được cho lần chạy này.
+                let _ = config.set_theme(id);
+            }
         }
         Ok(())
     })();
@@ -170,23 +273,55 @@ pub fn run(app: &mut App) -> io::Result<()> {
     result
 }
 
-// Màu cố định. Bước theme sẽ thay các màu này.
-const TITLE: Style = Style::new().fg(Color::Green).add_modifier(Modifier::BOLD);
-const SUBTITLE: Style = Style::new().fg(Color::Green);
-const SATURDAY: Style = Style::new().fg(Color::Red);
-const SUNDAY: Style = Style::new()
-    .fg(Color::LightRed)
-    .add_modifier(Modifier::BOLD);
-const SPECIAL: Style = Style::new().fg(Color::Cyan);
-const TODAY: Style = Style::new().fg(Color::Black).bg(Color::Yellow);
-const SELECTED: Style = Style::new().fg(Color::Black).bg(Color::Cyan);
-const DIM: Style = Style::new().add_modifier(Modifier::DIM);
-const BUTTON: Style = Style::new().fg(Color::White).bg(Color::DarkGray);
-const BUTTON_HOVER: Style = Style::new().fg(Color::Black).bg(Color::Cyan);
+/// Các style của theme đang dùng.
+struct Styles {
+    title: Style,
+    subtitle: Style,
+    text: Style,
+    border: Style,
+    hint: Style,
+    saturday: Style,
+    sunday: Style,
+    lunar: Style,
+    special: Style,
+    today: Style,
+    selected: Style,
+    button: Style,
+    button_hover: Style,
+}
+
+impl Styles {
+    fn new(theme: &Theme, truecolor: bool) -> Self {
+        let fg = |c: crate::colour::Colour| Style::new().fg(c.to_ratatui(truecolor));
+        let pair = |p: Pair| {
+            Style::new()
+                .fg(p.fg.to_ratatui(truecolor))
+                .bg(p.bg.to_ratatui(truecolor))
+        };
+        Styles {
+            title: fg(theme.title).add_modifier(Modifier::BOLD),
+            subtitle: fg(theme.subtitle),
+            text: fg(theme.text),
+            border: fg(theme.border),
+            hint: fg(theme.hint).add_modifier(Modifier::DIM),
+            saturday: fg(theme.saturday),
+            sunday: fg(theme.sunday).add_modifier(Modifier::BOLD),
+            lunar: fg(theme.lunar),
+            special: fg(theme.special),
+            today: theme.today.map(pair).unwrap_or_else(|| {
+                fg(theme.accent).add_modifier(Modifier::BOLD | Modifier::REVERSED)
+            }),
+            selected: pair(theme.selected),
+            button: pair(theme.button),
+            button_hover: pair(theme.button_hover),
+        }
+    }
+}
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     app.hits.clear();
     app.detail_area = Rect::default();
+    let st = Styles::new(app.theme(), app.opts.truecolor);
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         let text = format!("Cửa sổ quá nhỏ (cần ≥ {MIN_WIDTH}×{MIN_HEIGHT})");
@@ -205,9 +340,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     ])
     .areas(area);
 
-    render_title(frame, app, title);
-    render_buttons(frame, app, buttons);
-    render_months(frame, app, months);
+    render_title(frame, app, &st, title);
+    render_buttons(frame, app, &st, buttons);
+    render_months(frame, app, &st, months);
 
     let weeks = week_count(app.selected, app.opts.week_start);
     if body.width >= SIDE_BY_SIDE_WIDTH {
@@ -218,8 +353,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             Constraint::Min(0),
         ])
         .areas(body);
-        render_grid(frame, app, grid);
-        render_detail(frame, app, detail);
+        render_grid(frame, app, &st, grid);
+        render_detail(frame, app, &st, detail);
     } else {
         let cell_height = if body.height >= 1 + weeks * 3 + 6 {
             3
@@ -231,35 +366,40 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             Constraint::Min(0),
         ])
         .areas(body);
-        render_grid(frame, app, grid);
-        render_detail(frame, app, detail);
+        render_grid(frame, app, &st, grid);
+        render_detail(frame, app, &st, detail);
     }
 
-    let hints = if footer.width >= 90 {
-        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · ? trợ giúp · q thoát"
+    let hints = if footer.width >= 100 {
+        "←↑↓→ ngày · Shift+↑↓ tháng · Shift+←→ năm · . hôm nay · t theme · ? trợ giúp · q thoát"
     } else {
-        "? trợ giúp · q thoát"
+        "t theme · ? trợ giúp · q thoát"
     };
     frame.render_widget(
         Paragraph::new(hints)
-            .style(DIM)
+            .style(st.hint)
             .alignment(Alignment::Center),
         footer,
     );
 
     if app.help {
-        render_help(frame, area);
+        render_help(frame, &st, area);
+    }
+    if app.picker.is_some() {
+        // Bộ chọn theme nhận mọi cú bấm.
+        app.hits.clear();
+        render_picker(frame, app, &st, area);
     }
 }
 
-fn render_title(frame: &mut Frame, app: &App, area: Rect) {
+fn render_title(frame: &mut Frame, app: &App, st: &Styles, area: Rect) {
     let s = app.selected;
     let lunar = solar_to_lunar(s);
     let leap = if lunar.leap { " nhuận" } else { "" };
     let lines = vec![
         Line::styled(
             format!("LỊCH ÂM DƯƠNG - THÁNG {}/{}", s.month, s.year),
-            TITLE,
+            st.title,
         ),
         Line::styled(
             format!(
@@ -269,7 +409,7 @@ fn render_title(frame: &mut Frame, app: &App, area: Rect) {
                 canchi::day(s.jd()).vi(),
                 canchi::year(lunar.year).vi()
             ),
-            SUBTITLE,
+            st.subtitle,
         ),
     ];
     frame.render_widget(Paragraph::new(lines).alignment(Alignment::Center), area);
@@ -279,6 +419,7 @@ fn render_title(frame: &mut Frame, app: &App, area: Rect) {
 fn render_button_row(
     frame: &mut Frame,
     app: &mut App,
+    st: &Styles,
     area: Rect,
     items: &[(String, Action, bool)],
 ) {
@@ -292,9 +433,9 @@ fn render_button_row(
     for ((label, action, active), width) in items.iter().zip(widths) {
         let rect = Rect::new(x, area.y, width, 1).intersection(area);
         let style = if *active || app.hovered(rect) {
-            BUTTON_HOVER
+            st.button_hover
         } else {
-            BUTTON
+            st.button
         };
         frame.render_widget(Paragraph::new(label.as_str()).style(style), rect);
         app.hits.push((rect, *action));
@@ -302,26 +443,27 @@ fn render_button_row(
     }
 }
 
-fn render_buttons(frame: &mut Frame, app: &mut App, area: Rect) {
+fn render_buttons(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let items = [
         (" « Năm ", Action::Years(-1)),
         (" ‹ Tháng ", Action::Months(-1)),
         (" Hôm nay ", Action::Today),
         (" Tháng › ", Action::Months(1)),
         (" Năm » ", Action::Years(1)),
+        (" Theme ", Action::OpenPicker),
     ]
     .map(|(label, action)| (label.to_string(), action, false));
-    render_button_row(frame, app, area, &items);
+    render_button_row(frame, app, st, area, &items);
 }
 
-fn render_months(frame: &mut Frame, app: &mut App, area: Rect) {
+fn render_months(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let items: Vec<(String, Action, bool)> = (1..=12)
         .map(|m| {
             let label = format!("{:^4}", format!("T{m}"));
             (label, Action::Month(m), m == app.selected.month)
         })
         .collect();
-    render_button_row(frame, app, area, &items);
+    render_button_row(frame, app, st, area, &items);
 }
 
 /// Cột (0..7) của ngày trong tuần (0 = Thứ Hai).
@@ -338,15 +480,15 @@ fn week_count(date: SolarDate, start: WeekStart) -> u16 {
     (offset + days_in_month(date.year, date.month) as u16).div_ceil(7)
 }
 
-fn weekday_style(weekday: u8) -> Style {
+fn weekday_style(st: &Styles, weekday: u8) -> Style {
     match weekday {
-        5 => SATURDAY,
-        6 => SUNDAY,
-        _ => Style::new(),
+        5 => st.saturday,
+        6 => st.sunday,
+        _ => st.text,
     }
 }
 
-fn render_grid(frame: &mut Frame, app: &mut App, area: Rect) {
+fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     const NAMES: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
     let start = app.opts.week_start;
     let cell_width = area.width / 7;
@@ -359,7 +501,7 @@ fn render_grid(frame: &mut Frame, app: &mut App, area: Rect) {
             WeekStart::Sunday => ((col + 6) % 7) as u8,
         };
         let rect = Rect::new(area.x + col * cell_width, area.y, cell_width, 1);
-        let style = weekday_style(weekday).add_modifier(Modifier::BOLD);
+        let style = weekday_style(st, weekday).add_modifier(Modifier::BOLD);
         frame.render_widget(
             Paragraph::new(NAMES[weekday as usize])
                 .style(style)
@@ -390,20 +532,30 @@ fn render_grid(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         let leap = if lunar.leap { "n" } else { "" };
         let lunar_text = format!("{}/{}{leap}{mark}", lunar.day, lunar.month);
-        let base = weekday_style(date.weekday());
+        let base = weekday_style(st, date.weekday());
         let cell_style = if date == app.selected {
-            Some(SELECTED)
+            Some(st.selected)
         } else if date == app.opts.today {
-            Some(TODAY)
+            Some(st.today)
         } else if app.hovered(cell) {
             Some(Style::new().add_modifier(Modifier::REVERSED))
         } else {
             None
         };
-        let lunar_style = if mark.is_empty() { base } else { SPECIAL };
+        let lunar_style = if !mark.is_empty() {
+            st.special
+        } else if date.weekday() >= 5 {
+            base
+        } else {
+            st.lunar
+        };
+        let (day_style, lunar_style) = match cell_style {
+            Some(_) => (Style::new().add_modifier(Modifier::BOLD), Style::new()),
+            None => (base.add_modifier(Modifier::BOLD), lunar_style),
+        };
         let lines = vec![
-            Line::styled(format!("{day:02}"), base.add_modifier(Modifier::BOLD)),
-            Line::styled(lunar_text, cell_style.map_or(lunar_style, |_| Style::new())),
+            Line::styled(format!("{day:02}"), day_style),
+            Line::styled(lunar_text, lunar_style),
         ];
         let mut paragraph = Paragraph::new(lines).alignment(Alignment::Center);
         if let Some(style) = cell_style {
@@ -414,13 +566,13 @@ fn render_grid(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-fn render_detail(frame: &mut Frame, app: &mut App, area: Rect) {
+fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     if area.height < 3 {
         return;
     }
     let opts = PrintOptions {
         color: false,
-        ..app.opts
+        ..app.opts.clone()
     };
     let text = print::day(app.selected, &opts);
     let lines: Vec<Line> = text.lines().map(|l| Line::raw(l.to_string())).collect();
@@ -428,9 +580,11 @@ fn render_detail(frame: &mut Frame, app: &mut App, area: Rect) {
     app.detail_area = area;
     let block = Block::new()
         .borders(Borders::ALL)
-        .title(Span::styled(" Chi tiết ", TITLE));
+        .border_style(st.border)
+        .title(Span::styled(" Chi tiết ", st.title));
     frame.render_widget(
         Paragraph::new(lines)
+            .style(st.text)
             .block(block)
             .wrap(Wrap { trim: false })
             .scroll((app.detail_scroll, 0)),
@@ -438,13 +592,26 @@ fn render_detail(frame: &mut Frame, app: &mut App, area: Rect) {
     );
 }
 
-fn render_help(frame: &mut Frame, area: Rect) {
+/// Một hình chữ nhật cỡ `width`×`height` ở giữa `area`.
+fn centered(area: Rect, width: u16, height: u16) -> Rect {
+    let width = width.min(area.width);
+    let height = height.min(area.height);
+    Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    )
+}
+
+fn render_help(frame: &mut Frame, st: &Styles, area: Rect) {
     let rows = [
         ("← →", "ngày trước / ngày sau"),
         ("↑ ↓", "tuần trước / tuần sau"),
         ("Shift+↑ ↓", "tháng trước / tháng sau"),
         ("Shift+← →", "năm trước / năm sau"),
         ("Home, .", "về hôm nay"),
+        ("t", "chọn theme"),
         ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
         ("?", "đóng trợ giúp"),
         ("q, Esc", "thoát"),
@@ -453,40 +620,89 @@ fn render_help(frame: &mut Frame, area: Rect) {
         .iter()
         .map(|(key, what)| {
             Line::from(vec![
-                Span::styled(format!("{key:>10}  "), SPECIAL),
-                Span::raw(*what),
+                Span::styled(format!("{key:>10}  "), st.special),
+                Span::styled(*what, st.text),
             ])
         })
         .collect();
-    let width = 56.min(area.width);
-    let height = (lines.len() as u16 + 2).min(area.height);
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
+    let rect = centered(area, 56, lines.len() as u16 + 2);
     frame.render_widget(Clear, rect);
     let block = Block::new()
         .borders(Borders::ALL)
-        .title(Span::styled(" Trợ giúp ", TITLE));
+        .border_style(st.border)
+        .title(Span::styled(" Trợ giúp ", st.title));
     frame.render_widget(Paragraph::new(lines).block(block), rect);
+}
+
+fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
+    let count = app.themes.len();
+    // Viền (2) + dòng nút (1).
+    let rect = centered(area, PICKER_WIDTH, count as u16 + 3);
+    let visible = rect.height.saturating_sub(3) as usize;
+    if visible == 0 {
+        return;
+    }
+    let Some(picker) = app.picker.as_mut() else {
+        return;
+    };
+    // Giữ theme đang chọn trong vùng nhìn thấy.
+    if app.theme < picker.scroll {
+        picker.scroll = app.theme;
+    } else if app.theme >= picker.scroll + visible {
+        picker.scroll = app.theme + 1 - visible;
+    }
+    let scroll = picker.scroll;
+
+    frame.render_widget(Clear, rect);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_style(st.border)
+        .title(Span::styled(" Theme ", st.title));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    for (row, index) in (scroll..count).take(visible).enumerate() {
+        let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
+        let style = if index == app.theme {
+            st.selected
+        } else if app.hovered(line) {
+            st.text.add_modifier(Modifier::REVERSED)
+        } else {
+            st.text
+        };
+        let name = format!(" {}", app.themes[index].name);
+        frame.render_widget(Paragraph::new(name).style(style), line);
+        app.hits.push((line, Action::PickerPick(index)));
+    }
+
+    let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
+    let items = [
+        (" Enter Áp dụng ".to_string(), Action::PickerApply, false),
+        (" Esc Hủy ".to_string(), Action::Close, false),
+    ];
+    render_button_row(frame, app, st, buttons, &items);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::{KeyEventState, MouseEvent};
 
     fn app() -> App {
-        App::new(PrintOptions {
-            color: false,
-            cjk: true,
-            week_start: WeekStart::Monday,
-            today: SolarDate::new(2026, 12, 21),
-        })
+        App::new(
+            PrintOptions {
+                color: false,
+                cjk: true,
+                week_start: WeekStart::Monday,
+                today: SolarDate::new(2026, 12, 21),
+                theme: theme::load(theme::DEFAULT_THEME).unwrap(),
+                truecolor: true,
+            },
+            theme::all(),
+        )
     }
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
@@ -499,7 +715,7 @@ mod tests {
     }
 
     fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
-        if let Some(action) = App::key_action(key(code, modifiers)) {
+        if let Some(action) = app.key_action(key(code, modifiers)) {
             app.apply(action);
         }
     }
@@ -516,6 +732,18 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    fn click(app: &mut App, action: Action) {
+        let (rect, _) = *app.hits.iter().rev().find(|(_, a)| *a == action).unwrap();
+        let event = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: rect.x,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        };
+        let action = app.mouse_action(event).unwrap();
+        app.apply(action);
     }
 
     #[test]
@@ -557,6 +785,47 @@ mod tests {
     }
 
     #[test]
+    fn picker_previews_applies_and_cancels() {
+        let mut app = app();
+        let none = KeyModifiers::NONE;
+        assert_eq!(app.theme().id, "parallax");
+
+        // Esc quay lại theme cũ.
+        press(&mut app, KeyCode::Char('t'), none);
+        press(&mut app, KeyCode::Down, none);
+        assert_eq!(app.theme().id, "prism");
+        assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
+        press(&mut app, KeyCode::Esc, none);
+        assert_eq!(app.theme().id, "parallax");
+        assert!(!app.quit && app.pending_save.is_none());
+
+        // Enter áp dụng và yêu cầu lưu.
+        press(&mut app, KeyCode::Char('T'), none);
+        press(&mut app, KeyCode::Up, none);
+        press(&mut app, KeyCode::Enter, none);
+        assert_eq!(app.theme().id, "nord");
+        assert_eq!(app.pending_save, Some("nord"));
+        assert_eq!(app.opts.theme.id, "nord");
+    }
+
+    #[test]
+    fn picker_with_mouse() {
+        let mut app = app();
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::OpenPicker);
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains(" Parallax"));
+        assert!(screen.contains("Enter Áp dụng"));
+        // Bấm ngoài bộ chọn không làm gì.
+        assert!(!app.hits.iter().any(|(_, a)| matches!(a, Action::Select(_))));
+        click(&mut app, Action::PickerPick(0));
+        assert_eq!(app.theme().id, "acid");
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::PickerApply);
+        assert_eq!(app.pending_save, Some("acid"));
+    }
+
+    #[test]
     fn renders_side_by_side_and_clicks() {
         let mut app = app();
         let screen = draw(&mut app, 120, 30);
@@ -565,34 +834,9 @@ mod tests {
         assert!(screen.contains("Chi tiết"));
         assert!(screen.contains("Ngày Kỷ Tỵ"));
 
-        // Bấm vào ô ngày 24/12 (Thứ Năm).
-        let (rect, _) = *app
-            .hits
-            .iter()
-            .find(|(_, a)| *a == Action::Select(SolarDate::new(2026, 12, 24)))
-            .unwrap();
-        let click = MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: rect.x + 1,
-            row: rect.y,
-            modifiers: KeyModifiers::NONE,
-        };
-        let action = app.mouse_action(click).unwrap();
-        app.apply(action);
+        click(&mut app, Action::Select(SolarDate::new(2026, 12, 24)));
         assert_eq!(app.selected, SolarDate::new(2026, 12, 24));
-
-        // Bấm nút "Tháng ›".
-        let (rect, _) = *app
-            .hits
-            .iter()
-            .find(|(_, a)| *a == Action::Months(1))
-            .unwrap();
-        let click = MouseEvent {
-            column: rect.x,
-            row: rect.y,
-            ..click
-        };
-        app.apply(app.mouse_action(click).unwrap());
+        click(&mut app, Action::Months(1));
         assert_eq!(app.selected, SolarDate::new(2027, 1, 24));
     }
 
@@ -611,5 +855,14 @@ mod tests {
         let mut app = app();
         let screen = draw(&mut app, 40, 15);
         assert!(screen.contains("Cửa sổ quá nhỏ (cần ≥ 50×20)"));
+    }
+
+    #[test]
+    fn every_theme_renders() {
+        let mut app = app();
+        for index in 0..app.themes.len() {
+            app.apply(Action::PickerPick(index));
+            draw(&mut app, 100, 30);
+        }
     }
 }
