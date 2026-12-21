@@ -1,0 +1,431 @@
+//! Chế độ in: lưới tháng và chi tiết một ngày, dạng văn bản cho stdout.
+
+use std::fmt::Write;
+
+use crate::almanac::{self, DayInfo, Rating};
+use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
+
+/// Ngày đầu tuần trên lưới tháng.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WeekStart {
+    #[default]
+    Monday,
+    Sunday,
+}
+
+/// Tùy chọn cho chế độ in.
+#[derive(Debug, Clone, Copy)]
+pub struct PrintOptions {
+    /// In mã màu ANSI.
+    pub color: bool,
+    /// Hiện chữ Hán.
+    pub cjk: bool,
+    pub week_start: WeekStart,
+    pub today: SolarDate,
+}
+
+/// Vai trò màu. Bước theme sẽ thay bảng màu cố định này.
+#[derive(Debug, Clone, Copy)]
+enum Role {
+    Title,
+    Subtitle,
+    Header,
+    Saturday,
+    Sunday,
+    Special,
+    Today,
+    Selected,
+    Dim,
+}
+
+fn sgr(role: Role) -> &'static str {
+    match role {
+        Role::Title => "1;32",
+        Role::Subtitle => "32",
+        Role::Header => "1",
+        Role::Saturday => "31",
+        Role::Sunday => "1;91",
+        Role::Special => "36",
+        Role::Today => "30;43",
+        Role::Selected => "30;46",
+        Role::Dim => "2",
+    }
+}
+
+fn paint(opts: &PrintOptions, role: Option<Role>, text: &str) -> String {
+    match role {
+        Some(role) if opts.color => format!("\x1b[{}m{text}\x1b[0m", sgr(role)),
+        _ => text.to_string(),
+    }
+}
+
+const CELL: usize = 7;
+const WEEKDAY_SHORT: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+const WEEKDAY_LONG: [&str; 7] = [
+    "Thứ Hai",
+    "Thứ Ba",
+    "Thứ Tư",
+    "Thứ Năm",
+    "Thứ Sáu",
+    "Thứ Bảy",
+    "Chủ nhật",
+];
+
+fn center(text: &str, width: usize) -> String {
+    let len = text.chars().count();
+    let left = width.saturating_sub(len) / 2;
+    let right = width.saturating_sub(len + left);
+    format!("{}{text}{}", " ".repeat(left), " ".repeat(right))
+}
+
+/// Cột (0..7) của một ngày trong tuần (0 = Thứ Hai) theo ngày đầu tuần.
+fn column(weekday: u8, start: WeekStart) -> usize {
+    match start {
+        WeekStart::Monday => weekday as usize,
+        WeekStart::Sunday => ((weekday + 1) % 7) as usize,
+    }
+}
+
+fn border(left: char, mid: char, right: char) -> String {
+    let segment = "─".repeat(CELL);
+    let mut line = String::from(left);
+    for i in 0..7 {
+        line.push_str(&segment);
+        line.push(if i == 6 { right } else { mid });
+    }
+    line
+}
+
+/// Nhãn ngày âm trong ô: "23/10", "1/11★", "15/11✦"; tháng nhuận có hậu tố "n".
+fn lunar_label(date: SolarDate) -> (String, bool) {
+    let lunar = solar_to_lunar(date);
+    let leap = if lunar.leap { "n" } else { "" };
+    let mark = match lunar.day {
+        1 => "★",
+        15 => "✦",
+        _ => "",
+    };
+    (
+        format!("{}/{}{leap}{mark}", lunar.day, lunar.month),
+        !mark.is_empty(),
+    )
+}
+
+/// Lưới tháng `month`/`year`. `selected` được tô màu, nếu nằm trong tháng.
+pub fn month(year: i32, month: u32, selected: Option<SolarDate>, opts: &PrintOptions) -> String {
+    let mut out = String::new();
+    let first = SolarDate::new(year, month, 1);
+    let days = days_in_month(year, month);
+    let last = SolarDate::new(year, month, days);
+
+    let lunar_first = solar_to_lunar(first);
+    let lunar_last = solar_to_lunar(last);
+    let lunar_months = if lunar_first.month == lunar_last.month {
+        format!("Tháng {}", lunar_first.month)
+    } else {
+        format!("Tháng {}–{}", lunar_first.month, lunar_last.month)
+    };
+    let year_name = crate::canchi::year(lunar_last.year).vi();
+    let width = 7 * (CELL + 1) + 1;
+    let title = format!("LỊCH ÂM DƯƠNG - THÁNG {month}/{year}");
+    let subtitle = format!("{lunar_months} Âm lịch - Năm {year_name}");
+    let _ = writeln!(
+        out,
+        "{}",
+        paint(opts, Some(Role::Title), center(&title, width).trim_end())
+    );
+    let _ = writeln!(
+        out,
+        "{}",
+        paint(
+            opts,
+            Some(Role::Subtitle),
+            center(&subtitle, width).trim_end()
+        )
+    );
+
+    let _ = writeln!(out, "{}", border('┌', '┬', '┐'));
+    let mut header = String::from("│");
+    for col in 0..7 {
+        let weekday = match opts.week_start {
+            WeekStart::Monday => col,
+            WeekStart::Sunday => (col + 6) % 7,
+        };
+        let role = match weekday {
+            5 => Role::Saturday,
+            6 => Role::Sunday,
+            _ => Role::Header,
+        };
+        header.push_str(&paint(
+            opts,
+            Some(role),
+            &center(WEEKDAY_SHORT[weekday], CELL),
+        ));
+        header.push('│');
+    }
+    let _ = writeln!(out, "{header}");
+
+    let offset = column(first.weekday(), opts.week_start);
+    let weeks = (offset + days as usize).div_ceil(7);
+    for week in 0..weeks {
+        let _ = writeln!(out, "{}", border('├', '┼', '┤'));
+        let mut top = String::from("│");
+        let mut bottom = String::from("│");
+        for col in 0..7 {
+            let index = week * 7 + col;
+            let day = index as i64 - offset as i64 + 1;
+            if day < 1 || day > days as i64 {
+                top.push_str(&" ".repeat(CELL));
+                bottom.push_str(&" ".repeat(CELL));
+            } else {
+                let date = SolarDate::new(year, month, day as u32);
+                let (lunar, special) = lunar_label(date);
+                let weekday_role = match date.weekday() {
+                    5 => Some(Role::Saturday),
+                    6 => Some(Role::Sunday),
+                    _ => None,
+                };
+                let cell_role = if Some(date) == selected {
+                    Some(Role::Selected)
+                } else if date == opts.today {
+                    Some(Role::Today)
+                } else {
+                    None
+                };
+                let day_text = center(&format!("{day:02}"), CELL);
+                let lunar_text = center(&lunar, CELL);
+                let lunar_role = if special {
+                    Some(Role::Special)
+                } else {
+                    weekday_role
+                };
+                top.push_str(&paint(opts, cell_role.or(weekday_role), &day_text));
+                bottom.push_str(&paint(opts, cell_role.or(lunar_role), &lunar_text));
+            }
+            top.push('│');
+            bottom.push('│');
+        }
+        let _ = writeln!(out, "{top}");
+        let _ = writeln!(out, "{bottom}");
+    }
+    let _ = writeln!(out, "{}", border('└', '┴', '┘'));
+    let _ = writeln!(
+        out,
+        "{} M1  {} Rằm",
+        paint(opts, Some(Role::Special), "★"),
+        paint(opts, Some(Role::Special), "✦")
+    );
+    out
+}
+
+fn with_han(opts: &PrintOptions, vi: &str, han: &str) -> String {
+    if opts.cjk {
+        format!("{vi} {han}")
+    } else {
+        vi.to_string()
+    }
+}
+
+fn rating_word(rating: Rating) -> &'static str {
+    match rating {
+        Rating::Tot => "tốt",
+        Rating::Binh => "bình",
+        Rating::Xau => "xấu",
+    }
+}
+
+fn list(items: &[&str]) -> String {
+    if items.is_empty() {
+        "—".to_string()
+    } else {
+        items.join(", ")
+    }
+}
+
+/// Chi tiết của một ngày.
+pub fn day(date: SolarDate, opts: &PrintOptions) -> String {
+    let info: DayInfo = almanac::day_info(date);
+    let mut out = String::new();
+    let l = info.lunar;
+    let leap = if l.leap { " (nhuận)" } else { "" };
+    let heading = format!(
+        "{}, {:02}/{:02}/{} — Âm lịch {}/{}{leap} năm {}",
+        WEEKDAY_LONG[date.weekday() as usize],
+        date.day,
+        date.month,
+        date.year,
+        l.day,
+        l.month,
+        info.can_chi_year.vi(),
+    );
+    let _ = writeln!(out, "{}", paint(opts, Some(Role::Title), &heading));
+
+    let diff = date.jd() - opts.today.jd();
+    let relative = match diff {
+        0 => "Hôm nay".to_string(),
+        d if d > 0 => format!("Còn {d} ngày nữa"),
+        d => format!("{} ngày trước", -d),
+    };
+    let _ = writeln!(out, "{}", paint(opts, Some(Role::Dim), &relative));
+
+    let _ = writeln!(
+        out,
+        "Ngày {} · tháng {} · năm {}",
+        with_han(opts, &info.can_chi_day.vi(), &info.can_chi_day.han()),
+        with_han(opts, &info.can_chi_month.vi(), &info.can_chi_month.han()),
+        with_han(opts, &info.can_chi_year.vi(), &info.can_chi_year.han()),
+    );
+
+    let kind = if info.than.is_hoang_dao() {
+        "hoàng đạo"
+    } else {
+        "hắc đạo"
+    };
+    let mut flags = String::new();
+    if info.tam_nuong {
+        flags.push_str(" · Ngày Tam nương");
+    }
+    if info.nguyet_ky {
+        flags.push_str(" · Ngày Nguyệt kỵ");
+    }
+    let _ = writeln!(
+        out,
+        "Ngày {kind} ({}) · Tuổi xung: {}{flags}",
+        info.than.name(),
+        info.tuoi_xung.vi()
+    );
+
+    let hours: Vec<String> = info
+        .gio_hoang_dao
+        .iter()
+        .map(|g| format!("{} ({:02}–{:02})", g.chi.vi(), g.start_hour, g.end_hour))
+        .collect();
+    let _ = writeln!(out, "Giờ hoàng đạo: {}", hours.join(", "));
+
+    let tiet = match info.tiet_khi_start {
+        Some(term) => format!(
+            "{} (bắt đầu hôm nay)",
+            with_han(opts, term.vi(), term.han())
+        ),
+        None => with_han(opts, info.tiet_khi.vi(), info.tiet_khi.han()),
+    };
+    let _ = writeln!(out, "Tiết khí: {tiet}");
+
+    let truc = info.truc;
+    let _ = writeln!(
+        out,
+        "Trực {} ({}): nên {}; kiêng {}",
+        with_han(opts, truc.vi(), truc.han()),
+        rating_word(truc.rating()),
+        list(truc.nen()),
+        list(truc.kieng())
+    );
+    let sao = info.sao;
+    let _ = writeln!(
+        out,
+        "Sao {} ({}): nên {}; kiêng {}",
+        with_han(opts, sao.full_name(), sao.han()),
+        if sao.is_good() { "tốt" } else { "xấu" },
+        list(sao.nen()),
+        list(sao.kieng())
+    );
+    let _ = writeln!(
+        out,
+        "{}",
+        paint(
+            opts,
+            Some(Role::Dim),
+            "Xem ngày theo quan niệm dân gian, chỉ để tham khảo."
+        )
+    );
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opts() -> PrintOptions {
+        PrintOptions {
+            color: false,
+            cjk: true,
+            week_start: WeekStart::Monday,
+            today: SolarDate::new(2026, 12, 21),
+        }
+    }
+
+    #[test]
+    fn december_2026_grid() {
+        let text = month(2026, 12, None, &opts());
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].contains("LỊCH ÂM DƯƠNG - THÁNG 12/2026"));
+        assert!(lines[1].contains("Tháng 10–11 Âm lịch - Năm Bính Ngọ"));
+        assert_eq!(
+            lines[3],
+            "│  T2   │  T3   │  T4   │  T5   │  T6   │  T7   │  CN   │"
+        );
+        // Tuần đầu: 01/12 là Thứ Ba.
+        assert_eq!(
+            lines[5],
+            "│       │  01   │  02   │  03   │  04   │  05   │  06   │"
+        );
+        assert_eq!(
+            lines[6],
+            "│       │ 23/10 │ 24/10 │ 25/10 │ 26/10 │ 27/10 │ 28/10 │"
+        );
+        assert!(text.contains(" 1/11★ "));
+        assert!(text.contains("15/11✦"));
+        assert_eq!(text.lines().filter(|l| l.starts_with('├')).count(), 5);
+    }
+
+    #[test]
+    fn sunday_first() {
+        let o = PrintOptions {
+            week_start: WeekStart::Sunday,
+            ..opts()
+        };
+        let text = month(2026, 12, None, &o);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines[3],
+            "│  CN   │  T2   │  T3   │  T4   │  T5   │  T6   │  T7   │"
+        );
+        assert_eq!(
+            lines[5],
+            "│       │       │  01   │  02   │  03   │  04   │  05   │"
+        );
+    }
+
+    #[test]
+    fn color_only_when_asked() {
+        assert!(!month(2026, 12, None, &opts()).contains('\x1b'));
+        let o = PrintOptions {
+            color: true,
+            ..opts()
+        };
+        assert!(month(2026, 12, None, &o).contains("\x1b["));
+    }
+
+    #[test]
+    fn day_detail() {
+        let text = day(SolarDate::new(2026, 12, 21), &opts());
+        assert!(text.starts_with("Thứ Hai, 21/12/2026 — Âm lịch 13/11 năm Bính Ngọ"));
+        assert!(text.contains("Hôm nay"));
+        assert!(text.contains("Ngày Kỷ Tỵ 己巳 · tháng Canh Tý 庚子 · năm Bính Ngọ 丙午"));
+        assert!(text.contains("Ngày hắc đạo (Huyền Vũ) · Tuổi xung: Hợi · Ngày Tam nương"));
+        assert!(text.contains("Giờ hoàng đạo: Sửu (01–03), Thìn (07–09)"));
+        assert!(text.contains("Trực Chấp 執 (xấu)"));
+    }
+
+    #[test]
+    fn day_detail_without_cjk() {
+        let o = PrintOptions {
+            cjk: false,
+            ..opts()
+        };
+        let text = day(SolarDate::new(2026, 12, 22), &o);
+        assert!(text.contains("Còn 1 ngày nữa"));
+        assert!(text.contains("Tiết khí: Đông chí (bắt đầu hôm nay)"));
+        assert!(!text.contains("己"));
+    }
+}
