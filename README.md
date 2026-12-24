@@ -52,11 +52,14 @@ Trong chế độ tương tác:
 | `Shift+↑` `Shift+↓` | Tháng trước, tháng sau |
 | `Shift+←` `Shift+→` | Năm trước, năm sau |
 | `.` hoặc `Home` | Hôm nay |
-| `c` | Cấu hình lịch ICS |
-| `t` | Chọn theme |
-| `o` | Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
-| `?` | Trợ giúp |
-| `q` hoặc `Esc` | Thoát |
+| `c` | Cài đặt, tab Lịch: cấu hình lịch ICS |
+| `o` | Cài đặt, tab Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
+| `t` | Cài đặt, tab Theme |
+| `i` | Cài đặt, tab Giới thiệu |
+| `Tab` / `Shift+Tab` | Tab sau / tab trước (trong Cài đặt) |
+| `q` hoặc `Esc` | Đóng Cài đặt, hoặc thoát |
+
+Tab Phím tắt trong Cài đặt có danh sách đầy đủ của các phím.
 
 ## Lịch ICS và mạng
 

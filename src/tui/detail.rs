@@ -21,7 +21,7 @@ fn width_of(text: &str) -> usize {
 
 /// Ngắt `spans` thành các dòng rộng tối đa `width`, ngắt ở khoảng trắng.
 /// Mỗi dòng sau dòng đầu bắt đầu bằng `indent` khoảng trắng.
-fn wrap(spans: Vec<Span<'static>>, width: usize, indent: usize) -> Vec<Line<'static>> {
+pub(super) fn wrap(spans: Vec<Span<'static>>, width: usize, indent: usize) -> Vec<Line<'static>> {
     let width = width.max(indent + 8);
     let mut lines = Vec::new();
     let mut current: Vec<Span<'static>> = Vec::new();
@@ -48,7 +48,7 @@ fn wrap(spans: Vec<Span<'static>>, width: usize, indent: usize) -> Vec<Line<'sta
 }
 
 /// Một dòng "nhãn  giá trị", với giá trị được ngắt dòng.
-fn labelled(
+pub(super) fn labelled(
     st: &Styles,
     label: &str,
     value: Vec<Span<'static>>,

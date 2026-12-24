@@ -86,3 +86,10 @@ App mở giao diện toàn màn hình và nhận phím và chuột. Đây là ch
 
 **Chế độ in**:
 App in một tháng hoặc một ngày ra stdout rồi thoát. Đây là chế độ khi chạy `lich` có tham số.
+
+**Cài đặt**:
+Màn hình đặt trên giao diện chính, gồm nhiều tab. Mỗi tab có một phím tắt mở màn hình và hiện tab đó.
+_Avoid_: popup, hộp thoại, màn hình phụ, menu
+
+**Tab**:
+Một phần của màn hình Cài đặt. Mỗi lần chỉ một tab hiện ra.

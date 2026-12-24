@@ -97,6 +97,11 @@ impl Config {
         }
     }
 
+    /// Đường dẫn của `config.toml`, nếu có.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.path.as_deref()
+    }
+
     /// Theme đã lưu.
     pub fn theme(&self) -> Option<&str> {
         self.doc.get("theme")?.as_str()

@@ -1,4 +1,4 @@
-//! Trang cấu hình lịch (`c`): bật/tắt, thêm, xóa và cập nhật lịch.
+//! Tab Lịch (`c`): bật/tắt, thêm, xóa và cập nhật lịch.
 
 use std::sync::mpsc::{self, Receiver};
 
@@ -9,7 +9,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::{Action, App, Styles, centered, dialog_frame, render_button_row};
+use super::{Action, App, Styles, render_button_row};
 use crate::calendars::{self, CalendarInfo, Calendars};
 use crate::colour::Colour;
 use crate::config::UserCalendar;
@@ -42,7 +42,14 @@ pub(super) struct CalendarPage {
     status: Option<(String, bool)>,
 }
 
-/// Hành động của trang cấu hình lịch.
+impl CalendarPage {
+    /// Form thêm lịch hoặc câu hỏi xác nhận xóa đang mở: chúng nhận mọi phím.
+    pub(super) fn busy(&self) -> bool {
+        self.form.is_some() || self.confirm_delete.is_some()
+    }
+}
+
+/// Hành động của tab Lịch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CalendarAction {
     Cursor(i32),
@@ -61,7 +68,7 @@ pub enum CalendarAction {
 }
 
 impl App {
-    /// Phím khi trang cấu hình lịch đang mở.
+    /// Phím của tab Lịch. Màn hình Cài đặt xử lý `Esc`, `q` và phím chuyển tab trước.
     pub(super) fn calendar_key(&self, page: &CalendarPage, key: KeyEvent) -> Option<Action> {
         use CalendarAction as C;
         let a = |c: CalendarAction| Some(Action::Calendar(c));
@@ -96,7 +103,6 @@ impl App {
             KeyCode::Char('d') | KeyCode::Delete => a(C::Delete),
             KeyCode::Char('r') => a(C::Refresh),
             KeyCode::Char('R') => a(C::RefreshAll),
-            KeyCode::Esc | KeyCode::Char('q' | 'c') => Some(Action::Close),
             _ => None,
         }
     }
@@ -395,17 +401,18 @@ impl App {
         }
     }
 
-    /// Đóng form, hộp xác nhận, hoặc trang. Trả về `false` nếu trang không mở.
+    /// Đóng form thêm lịch hoặc câu hỏi xác nhận xóa. Trả về `false` nếu
+    /// không có cái nào đang mở.
     pub(super) fn close_calendar_layer(&mut self) -> bool {
         let Some(page) = self.page.as_mut() else {
             return false;
         };
         if page.form.take().is_some() || page.confirm_delete.take().is_some() {
             page.status = None;
+            true
         } else {
-            self.page = None;
+            false
         }
-        true
     }
 
     /// Mô tả trạng thái cập nhật của một lịch, ví dụ "21/12 17:20 · calendar.google.com".
@@ -471,83 +478,75 @@ fn row_line(app: &App, st: &Styles, index: usize, width: usize, selected: bool) 
     ])
 }
 
-pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
+/// Vẽ tab Lịch trong `inner`. Danh sách cuộn để dòng đang chọn luôn hiện ra.
+pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect) {
     let count = app.calendars.list.len();
     let builtins = app.calendars.list.iter().filter(|c| c.builtin).count();
-    let users = count - builtins;
-    let has_form = app.page.as_ref().is_some_and(|p| p.form.is_some());
-    let body_rows = if has_form {
-        9
-    } else {
-        count + 4 + usize::from(users == 0)
-    };
-    let rect = centered(area, 78, body_rows as u16 + 5);
-    let inner = dialog_frame(frame, app, st, rect, "Lịch");
     if inner.height < 4 {
         return;
     }
-    let width = inner.width as usize;
-    let mut y = inner.y;
-    let bottom = inner.y + inner.height;
-    let mut line = |frame: &mut Frame, content: Line<'static>| -> Option<Rect> {
-        if y + 2 >= bottom {
-            return None;
-        }
-        let r = Rect::new(inner.x, y, inner.width, 1);
-        frame.render_widget(Paragraph::new(content), r);
-        y += 1;
-        Some(r)
-    };
-
-    if has_form {
+    if app.page.as_ref().is_some_and(|p| p.form.is_some()) {
         render_form(frame, app, st, inner);
-    } else {
-        let cursor = app.page.as_ref().map_or(0, |p| p.cursor);
-        line(frame, Line::styled("Có sẵn", st.subtitle));
-        for i in 0..builtins {
-            let content = row_line(app, st, i, width, i == cursor);
-            if let Some(r) = line(frame, content) {
-                app.hits
-                    .push((r, Action::Calendar(CalendarAction::Toggle(i))));
-            }
-        }
-        line(frame, Line::raw(""));
-        line(frame, Line::styled("Của bạn", st.subtitle));
-        if users == 0 {
-            line(
-                frame,
-                Line::styled(
-                    "  Chưa có lịch nào. Bấm a để thêm lịch ICS (URL hoặc file).",
-                    st.hint,
-                ),
-            );
-        }
-        for i in builtins..count {
-            let content = row_line(app, st, i, width, i == cursor);
-            if let Some(r) = line(frame, content) {
-                app.hits
-                    .push((r, Action::Calendar(CalendarAction::Toggle(i))));
-            }
-        }
-
-        if let Some((text, error)) = app.page.as_ref().and_then(|p| p.status.clone()) {
-            let style = if error { st.sunday } else { st.special };
-            let r = Rect::new(inner.x, bottom - 2, inner.width, 1);
-            frame.render_widget(Paragraph::new(Span::styled(tail(&text, width), style)), r);
-        }
-        let buttons = Rect::new(inner.x, bottom - 1, inner.width, 1);
-        let items: Vec<(String, Action, bool)> = [
-            (" Space Bật/tắt ", CalendarAction::Toggle(cursor)),
-            (" a Thêm ", CalendarAction::Add),
-            (" d Xóa ", CalendarAction::Delete),
-            (" r Cập nhật ", CalendarAction::Refresh),
-            (" R Tất cả ", CalendarAction::RefreshAll),
-        ]
-        .into_iter()
-        .map(|(label, a)| (label.to_string(), Action::Calendar(a), false))
-        .collect();
-        render_button_row(frame, app, st, buttons, &items);
+        return;
     }
+    let width = inner.width as usize;
+    let cursor = app.page.as_ref().map_or(0, |p| p.cursor);
+
+    // Các dòng của danh sách, kèm lịch của mỗi dòng (nếu có).
+    let mut rows: Vec<(Line<'static>, Option<usize>)> =
+        vec![(Line::styled(" Có sẵn", st.subtitle), None)];
+    for i in 0..builtins {
+        rows.push((row_line(app, st, i, width, i == cursor), Some(i)));
+    }
+    rows.push((Line::raw(""), None));
+    rows.push((Line::styled(" Của bạn", st.subtitle), None));
+    if count == builtins {
+        rows.push((
+            Line::styled(
+                "  Chưa có lịch nào. Bấm a để thêm lịch ICS (URL hoặc file).",
+                st.hint,
+            ),
+            None,
+        ));
+    }
+    for i in builtins..count {
+        rows.push((row_line(app, st, i, width, i == cursor), Some(i)));
+    }
+
+    // Hai dòng cuối là thông báo và hàng nút.
+    let visible = (inner.height - 2) as usize;
+    let cursor_row = rows
+        .iter()
+        .position(|(_, cal)| *cal == Some(cursor))
+        .unwrap_or(0);
+    let offset = (cursor_row + 1).saturating_sub(visible);
+    for (row, (content, cal)) in rows.into_iter().skip(offset).take(visible).enumerate() {
+        let r = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
+        frame.render_widget(Paragraph::new(content), r);
+        if let Some(i) = cal {
+            app.hits
+                .push((r, Action::Calendar(CalendarAction::Toggle(i))));
+        }
+    }
+
+    let bottom = inner.y + inner.height;
+    if let Some((text, error)) = app.page.as_ref().and_then(|p| p.status.clone()) {
+        let style = if error { st.sunday } else { st.special };
+        let r = Rect::new(inner.x, bottom - 2, inner.width, 1);
+        frame.render_widget(Paragraph::new(Span::styled(tail(&text, width), style)), r);
+    }
+    let buttons = Rect::new(inner.x, bottom - 1, inner.width, 1);
+    let items: Vec<(String, Action, bool)> = [
+        (" Space Bật/tắt ", CalendarAction::Toggle(cursor)),
+        (" a Thêm ", CalendarAction::Add),
+        (" d Xóa ", CalendarAction::Delete),
+        (" r Cập nhật ", CalendarAction::Refresh),
+        (" R Tất cả ", CalendarAction::RefreshAll),
+    ]
+    .into_iter()
+    .map(|(label, a)| (label.to_string(), Action::Calendar(a), false))
+    .collect();
+    render_button_row(frame, app, st, buttons, &items);
 }
 
 fn render_form(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect) {
