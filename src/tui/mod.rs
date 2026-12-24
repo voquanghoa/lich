@@ -1575,7 +1575,8 @@ END:VCALENDAR\r\n",
             "https://meet.example/abc [2]",
             "bản nháp (https://docs.example/x) [3]",
             "Gọi lại sau.",
-            "1-9 Mở link",
+            // Ba link: phím 1 đến 3.
+            "1-3 Mở link",
             "y Copy ",
         ] {
             assert!(screen.contains(text), "{text}\n{screen}");

@@ -535,6 +535,13 @@ fn rows(popup: &EventPopup, st: &Styles, truecolor: bool, width: usize) -> Vec<R
     out
 }
 
+/// Mục "Mở link" của footer, chỉ với các phím có link: "1", "1-2", …, "1-9".
+fn link_footer(popup: &EventPopup) -> Option<FooterItem> {
+    const KEYS: [&str; 9] = ["1", "1-2", "1-3", "1-4", "1-5", "1-6", "1-7", "1-8", "1-9"];
+    let last = popup.links.len().checked_sub(1)?;
+    Some((KEYS[last.min(8)], "Mở link", None))
+}
+
 /// Phím khi hộp Chi tiết sự kiện đang mở.
 pub(super) fn key(popup: &EventPopup, key: KeyEvent) -> Option<Action> {
     match key.code {
@@ -565,9 +572,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
     let content_width = width.saturating_sub(4) as usize;
     let lines = rows(popup, st, truecolor, content_width);
     let mut footer: Vec<FooterItem> = vec![("↑↓", "Cuộn", None)];
-    if !popup.links.is_empty() {
-        footer.push(("1-9", "Mở link", None));
-    }
+    footer.extend(link_footer(popup));
     footer.push(("y", "Copy", Some(Action::Copy)));
     footer.push(("Esc", "Đóng", Some(Action::Close)));
     let footer = settings::footer_rows(&footer, width.saturating_sub(4));
@@ -645,6 +650,29 @@ mod tests {
         // Không phải HTML: giữ nguyên, chỉ giải mã ký tự.
         assert_eq!(html_to_text("a < b > c"), "a < b > c");
         assert_eq!(html_to_text("<https://c.example>"), "https://c.example");
+    }
+
+    #[test]
+    fn footer_names_only_the_link_keys() {
+        let mut popup = EventPopup {
+            summary: "x".into(),
+            colour: Colour::Default,
+            fields: Vec::new(),
+            links: Vec::new(),
+            scroll: 0,
+            max_scroll: 0,
+            toast: None,
+        };
+        let footer_text = |popup: &EventPopup| {
+            link_footer(popup)
+                .map(|(key, what, _)| format!("{key} {what}"))
+                .unwrap_or_default()
+        };
+        assert_eq!(footer_text(&popup), "");
+        popup.links = vec!["https://a.example".into()];
+        assert_eq!(footer_text(&popup), "1 Mở link");
+        popup.links = (0..12).map(|i| format!("https://{i}.example")).collect();
+        assert_eq!(footer_text(&popup), "1-9 Mở link");
     }
 
     #[test]
