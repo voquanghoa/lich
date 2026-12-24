@@ -3,7 +3,7 @@
 Âm dương lịch Việt Nam trên terminal, cho macOS, Linux và Windows. Ý tưởng lấy từ [lich.day](https://lich.day/).
 
 - Lịch tháng với ngày âm, ngày lễ và sự kiện từ lịch ICS.
-- Chi tiết ngày: Can Chi (chữ Việt và chữ Hán), hoàng đạo/hắc đạo, Trực, Nhị thập bát tú, tiết khí, giờ hoàng đạo, việc nên làm và việc kiêng.
+- Chi tiết ngày: Can Chi (chữ Việt và chữ Hán), hoàng đạo/hắc đạo, Trực, Nhị thập bát tú, tiết khí, mặt trăng (pha trăng, tuổi trăng), giờ hoàng đạo, việc nên làm và việc kiêng.
 - Điều hướng bằng phím và chuột, 29 theme.
 - Ngày âm tính theo thuật toán của Hồ Ngọc Đức, cho các năm 1900–2100.
 

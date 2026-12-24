@@ -54,6 +54,12 @@
     - Tuổi xung.
     - Ngày Tam nương và Nguyệt kỵ.
     - Việc nên làm và việc kiêng, từ Trực và Nhị thập bát tú.
+  - Mặt trăng (`src/moon.rs`):
+    - Tuổi trăng: thời gian từ điểm sóc gần nhất (công thức sóc của Hồ Ngọc Đức), lúc 12 giờ trưa.
+    - Pha trăng, từ góc giữa Mặt Trăng và Mặt Trời trên hoàng đạo. Hoàng kinh Mặt Trăng dùng các số hạng chính của Meeus, chương 47.
+    - Chỉ ngày chứa thời điểm của một pha chính (Trăng mới, Thượng huyền, Trăng tròn, Hạ huyền), theo giờ Việt Nam, có tên pha chính. Các ngày khác có tên pha trung gian, theo góc lúc 12 giờ trưa.
+    - Phần trăm được chiếu sáng: (1 − cos góc) / 2.
+    - Pha chính tiếp theo: từ Trăng mới đến trước Trăng tròn, app đếm số ngày đến Trăng tròn. Từ Trăng tròn đến trước Trăng mới, app đếm số ngày đến Trăng mới.
 - Thuật toán **không** tính ngày lễ (ADR 0001).
 
 ## Lịch và sự kiện
@@ -124,10 +130,10 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 ### Bố cục
 
-- Khi terminal rộng ít nhất 100 cột, khung lịch tháng và khung "Sự kiện" ở bên trái, khung "Chi tiết" ở bên phải.
-- Khi terminal hẹp hơn, khung chi tiết đặt dưới khung lịch tháng, có cả sự kiện, và cuộn được.
+- Khi terminal rộng ít nhất 100 cột, khung lịch tháng và khung "Sự kiện" ở bên trái, khung "Chi tiết ngày" ở bên phải.
+- Khi terminal hẹp hơn, khung Chi tiết ngày đặt dưới khung lịch tháng, có cả sự kiện, và cuộn được.
 - Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
-- Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết".
+- Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết ngày".
 - Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
 - Hàng cuối màn hình có các nút `o Tùy chọn`, `c Lịch`, `t Theme` và `q Thoát`. Ba nút đầu mở màn hình Cài đặt ở tab tương ứng.
 
@@ -147,14 +153,17 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
   - Một sự kiện cả ngày của lịch có `day_off: true` làm ô dùng màu Chủ nhật.
   - Hôm nay và ngày được chọn có màu riêng.
 
-### Khung chi tiết (cho ngày được chọn)
+### Khung Chi tiết ngày (cho ngày được chọn)
 
 - Thứ, ngày dương, ngày âm, và tháng nhuận nếu có.
 - Can Chi của ngày, tháng và năm, bằng tiếng Việt và chữ Hán.
 - Ngày hoàng/hắc đạo, Trực, tuổi xung, và ngày Tam nương hoặc Nguyệt kỵ nếu có.
-- Giờ hoàng đạo, kèm khung giờ.
+- Tiết khí.
+- Mặt trăng, 2 dòng ngay sau tiết khí:
+  - `Mặt trăng  🌔 Trăng khuyết đầu tháng · sáng 78%`
+  - `Tuổi trăng 10,3 ngày · trăng tròn sau 4 ngày`
+- Giờ tốt (giờ hoàng đạo), kèm chữ Hán theo tùy chọn "Hiện chữ Hán" và khung giờ, ví dụ `Tý 子 23–01`. Một giờ không bị ngắt dòng.
 - Việc nên làm và việc kiêng.
-- Tiết khí, nếu ngày có tiết khí.
 - Mọi sự kiện của ngày, kèm giờ và tên lịch.
 - Sự kiện sắp tới:
   - Sự kiện của mọi lịch đang bật sau ngày được chọn.
@@ -251,7 +260,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Các lệnh sau bật chế độ in. App in kết quả rồi thoát.
   - `lich 202612`: in lưới tháng 12/2026.
-  - `lich 20261221`: in lưới tháng và đánh dấu ngày đó. App in khung chi tiết của ngày đó dưới lưới.
+  - `lich 20261221`: in lưới tháng và đánh dấu ngày đó. App in Chi tiết ngày của ngày đó dưới lưới, có cả mặt trăng và giờ hoàng đạo có chữ Hán.
   - `lich -p` hoặc `lich --print`: in tháng hiện tại.
 - Chế độ in dùng các lịch đang bật và chỉ đọc từ cache hoặc bản nhúng. Nó không truy cập mạng.
 - Màu:

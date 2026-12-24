@@ -1,4 +1,4 @@
-//! Nội dung của khung "Chi tiết" và khung "Sự kiện".
+//! Nội dung của khung "Chi tiết ngày" và khung "Sự kiện".
 //!
 //! Mỗi dòng có nhãn ở cột trái; giá trị dài được ngắt dòng và thụt vào
 //! thẳng cột giá trị.
@@ -71,7 +71,7 @@ fn rating_style(st: &Styles, rating: Rating) -> Style {
     }
 }
 
-/// Khung "Chi tiết": ngày âm, Can Chi, hoàng đạo, giờ tốt, Trực và Sao.
+/// Khung "Chi tiết ngày": ngày âm, Can Chi, hoàng đạo, tiết khí, mặt trăng, giờ tốt, Trực và Sao.
 pub(super) fn almanac_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'static>> {
     let date = app.selected;
     let opts = &app.opts;
@@ -175,10 +175,31 @@ pub(super) fn almanac_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'s
         vec![Span::styled(tiet, st.text)],
         width,
     ));
+    let moon = crate::moon::moon_info(app.selected);
+    out.extend(labelled(
+        st,
+        "Mặt trăng",
+        vec![Span::styled(moon.phase_text(), st.text)],
+        width,
+    ));
+    out.extend(labelled(
+        st,
+        "Tuổi trăng",
+        vec![Span::styled(moon.age_text(), st.text)],
+        width,
+    ));
     let hours: Vec<String> = info
         .gio_hoang_dao
         .iter()
-        .map(|g| format!("{} {:02}–{:02}", g.chi.vi(), g.start_hour, g.end_hour))
+        // Khoảng trắng không ngắt: mỗi giờ (tên, chữ Hán, khung giờ) nằm trên một dòng.
+        .map(|g| {
+            format!(
+                "{}\u{a0}{:02}–{:02}",
+                with_han(opts, g.chi.vi(), g.chi.han()).replace(' ', "\u{a0}"),
+                g.start_hour,
+                g.end_hour
+            )
+        })
         .collect();
     out.extend(labelled(
         st,
