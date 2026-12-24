@@ -216,7 +216,6 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 ### Tab Lịch (`c`)
 
-- Dòng đầu hiện đường dẫn của `config.toml`. Người dùng có thể sửa mục `[[calendars]]` của file này bằng editor, khi `lich` đang đóng: app ghi lại cả file khi lưu một thay đổi.
 - Tab có hai phần: "Có sẵn" và "Của bạn".
 - Mỗi dòng có `[✓]` (lịch đang bật) hoặc `[ ]`, tên lịch, thời điểm cập nhật cuối và tên host.
 - `Space` hoặc click bật hoặc tắt lịch.
@@ -239,6 +238,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Tên app, phiên bản, mô tả, tác giả, giấy phép MIT và link repo.
 - Đường dẫn của `config.toml` và thư mục cache.
+- Một lưu ý về hạn chế của file cấu hình: app chỉ đọc `config.toml` khi khởi động, và ghi lại cả file mỗi khi người dùng đổi một cài đặt trong app. Để sửa file bằng tay, người dùng thoát app, sửa file, rồi mở lại app.
 - Ghi công: thuật toán âm lịch của Hồ Ngọc Đức và ý tưởng từ lich.day.
 - Một dòng ghi rằng file `THIRD-PARTY-LICENSES` đi kèm bản phát hành.
 - Tab không truy cập mạng: nó không kiểm tra phiên bản mới.

@@ -65,6 +65,10 @@ Tab Phím tắt trong Cài đặt có danh sách đầy đủ của các phím.
 
 App đọc ngày lễ và sự kiện từ lịch ICS. Trong chế độ tương tác, app tải lịch trong nền, nhiều nhất một lần mỗi ngày. Chế độ in không truy cập mạng. Xem [docs/network.md](docs/network.md).
 
+## File cấu hình
+
+App lưu cài đặt và lịch người dùng trong `config.toml`. Tab Giới thiệu hiện đường dẫn của file này. App chỉ đọc file khi khởi động, và ghi lại cả file mỗi khi bạn đổi một cài đặt trong app. Để sửa file bằng tay, hãy thoát `lich`, sửa file, rồi mở lại `lich`.
+
 ## Giấy phép
 
 MIT. Xem [LICENSE](LICENSE) và [NOTICE](NOTICE).

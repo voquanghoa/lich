@@ -501,26 +501,8 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect)
     let cursor = app.page.as_ref().map_or(0, |p| p.cursor);
 
     // Các dòng của danh sách, kèm lịch của mỗi dòng (nếu có).
-    let mut rows: Vec<(Line<'static>, Option<usize>)> = Vec::new();
-    // File cấu hình: người dùng có thể sửa mục [[calendars]] bằng editor.
-    if let Some(path) = app.config.path() {
-        rows.push((
-            Line::from(vec![
-                Span::styled(" File cấu hình  ", st.subtitle),
-                Span::styled(super::settings::display_path(path), st.text),
-            ]),
-            None,
-        ));
-        rows.push((
-            Line::styled(
-                " Sửa mục [[calendars]] bằng editor khi lich đang đóng.",
-                st.hint,
-            ),
-            None,
-        ));
-        rows.push((Line::raw(""), None));
-    }
-    rows.push((Line::styled(" Có sẵn", st.subtitle), None));
+    let mut rows: Vec<(Line<'static>, Option<usize>)> =
+        vec![(Line::styled(" Có sẵn", st.subtitle), None)];
     for i in 0..builtins {
         rows.push((row_line(app, st, i, width, i == cursor), Some(i)));
     }

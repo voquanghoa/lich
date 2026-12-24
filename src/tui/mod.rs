@@ -1148,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn calendar_tab_shows_the_config_file() {
+    fn about_tab_shows_the_config_file_and_its_limit() {
         let mut app = app_with_calendars();
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let path = home
@@ -1156,20 +1156,22 @@ mod tests {
             .unwrap_or_else(std::env::temp_dir)
             .join(".config/lich/config.toml");
         app.config = Config::empty_at(path.clone());
-        app.apply(Action::OpenSettings(Tab::Calendars));
-        let screen = draw(&mut app, 120, 40);
         let shown = settings::display_path(&path);
-        assert!(
-            screen.contains("File cấu hình") && screen.contains(&shown),
-            "{screen}"
-        );
-        assert!(screen.contains("[[calendars]]"));
         if home.is_some() && !cfg!(windows) {
             assert_eq!(shown, "~/.config/lich/config.toml");
         }
-        // Tab Giới thiệu cũng hiện file này.
         app.apply(Action::OpenSettings(Tab::About));
-        assert!(draw(&mut app, 120, 40).contains(&shown));
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains(&shown), "{screen}");
+        assert!(
+            screen.contains("chỉ đọc file cấu hình khi khởi động"),
+            "{screen}"
+        );
+        assert!(screen.contains("rồi mở lại lich"), "{screen}");
+        // Tab Lịch không hiện file cấu hình.
+        app.apply(Action::OpenSettings(Tab::Calendars));
+        let screen = draw(&mut app, 120, 40);
+        assert!(!screen.contains(&shown) && !screen.contains("[[calendars]]"));
     }
 
     #[test]
