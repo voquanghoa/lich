@@ -1,8 +1,9 @@
-//! Chế độ tương tác: lưới tháng, khung chi tiết, bộ chọn theme, phím và chuột.
+//! Chế độ tương tác: lưới tháng, khung chi tiết, màn hình Cài đặt, phím và chuột.
 
 mod calendar_page;
 mod detail;
 mod options;
+mod settings;
 
 use std::io;
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
 
 pub use calendar_page::CalendarAction;
 use calendar_page::CalendarPage;
+pub use settings::Tab;
 
 use crate::calendars::{Calendars, UpdateResult};
 use crate::config::Config;
@@ -35,8 +37,6 @@ const MIN_WIDTH: u16 = 50;
 const MIN_HEIGHT: u16 = 21;
 /// Chiều rộng nhỏ nhất để đặt lưới và khung chi tiết cạnh nhau.
 const SIDE_BY_SIDE_WIDTH: u16 = 100;
-/// Chiều rộng của bộ chọn theme.
-const PICKER_WIDTH: u16 = 32;
 
 /// Một hành động của người dùng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,42 +47,32 @@ pub enum Action {
     Today,
     Select(SolarDate),
     ScrollDetail(i32),
-    ToggleHelp,
-    OpenPicker,
-    /// Di chuyển trong bộ chọn theme và xem trước theme.
-    PickerMove(i32),
-    /// Chọn (xem trước) theme thứ `n` trong bộ chọn.
-    PickerPick(usize),
-    /// Áp dụng và lưu theme đang xem trước.
-    PickerApply,
-    /// Đóng hẳn hộp thoại đang mở (bấm bên ngoài hộp thoại).
-    CloseDialog,
-    OpenCalendars,
-    OpenOptions,
-    /// Di chuyển con trỏ trong màn hình tùy chọn.
+    /// Mở màn hình Cài đặt ở một tab, hoặc chuyển sang tab đó.
+    OpenSettings(Tab),
+    /// Chuyển sang tab sau (`1`) hoặc tab trước (`-1`).
+    NextTab(i32),
+    /// Cuộn tab Phím tắt hoặc Giới thiệu.
+    ScrollSettings(i32),
+    /// Chọn theme cách theme đang dùng `n` bước, và lưu ngay.
+    ThemeMove(i32),
+    /// Chọn theme thứ `n` và lưu ngay.
+    ThemePick(usize),
+    /// Đóng hẳn màn hình Cài đặt (bấm bên ngoài màn hình).
+    CloseSettings,
+    /// Di chuyển con trỏ trong tab Tùy chọn.
     OptionCursor(i32),
     /// Đổi tùy chọn thứ `n`.
     OptionToggle(usize),
     Calendar(CalendarAction),
-    /// `Esc`: đóng màn hình phụ, hoặc thoát nếu không có màn hình phụ.
+    /// `Esc`: đóng form hoặc màn hình Cài đặt, hoặc thoát nếu không có màn hình nào.
     Close,
     Quit,
-}
-
-/// Bộ chọn theme đang mở.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Picker {
-    /// Theme đang dùng khi mở bộ chọn; `Esc` quay lại theme này.
-    original: usize,
-    /// Dòng đầu tiên đang hiện trong danh sách.
-    scroll: usize,
 }
 
 /// Trạng thái của chế độ tương tác.
 pub struct App {
     pub selected: SolarDate,
     pub opts: PrintOptions,
-    pub help: bool,
     pub quit: bool,
     pub calendars: Calendars,
     pub config: Config,
@@ -92,19 +82,26 @@ pub struct App {
     updates: Vec<Receiver<UpdateResult>>,
     /// Khóa các lịch đang tải theo yêu cầu của người dùng (`r`, `R`).
     manual: Vec<String>,
+    /// Tab đang hiện của màn hình Cài đặt, nếu màn hình đang mở.
+    settings: Option<Tab>,
+    /// Trạng thái của tab Lịch; có khi màn hình Cài đặt đang mở.
     page: Option<CalendarPage>,
-    /// Màn hình tùy chọn đang mở; giá trị là dòng đang chọn.
-    options: Option<usize>,
+    /// Dòng đang chọn trong tab Tùy chọn.
+    option_cursor: usize,
+    /// Dòng đầu tiên đang hiện trong tab Theme.
+    theme_scroll: usize,
+    /// Vị trí cuộn của tab Phím tắt hoặc Giới thiệu, và vị trí lớn nhất.
+    text_scroll: u16,
+    text_max: u16,
     /// `--no-cjk`: tắt chữ Hán cho lần chạy này, dù tùy chọn đã lưu là bật.
     pub no_cjk_flag: bool,
     themes: Vec<Theme>,
-    /// Theme đang dùng (hoặc đang xem trước), là chỉ số trong `themes`.
+    /// Theme đang dùng, là chỉ số trong `themes`.
     theme: usize,
-    picker: Option<Picker>,
     detail_scroll: u16,
     detail_lines: u16,
     hover: Option<Position>,
-    /// Vùng của hộp thoại đang mở, tính lại mỗi lần vẽ.
+    /// Vùng của màn hình Cài đặt, tính lại mỗi lần vẽ.
     dialog: Option<Rect>,
     /// Vùng bấm được trên màn hình, tính lại mỗi lần vẽ.
     hits: Vec<(Rect, Action)>,
@@ -127,19 +124,21 @@ impl App {
         Self {
             selected: opts.today,
             opts,
-            help: false,
             quit: false,
             calendars,
             config,
             cache,
             updates: Vec::new(),
             manual: Vec::new(),
+            settings: None,
             page: None,
-            options: None,
+            option_cursor: 0,
+            theme_scroll: 0,
+            text_scroll: 0,
+            text_max: 0,
             no_cjk_flag: false,
             themes,
             theme,
-            picker: None,
             detail_scroll: 0,
             detail_lines: 0,
             hover: None,
@@ -211,59 +210,35 @@ impl App {
                 let max = self.detail_lines.saturating_sub(1) as i32;
                 self.detail_scroll = (self.detail_scroll as i32 + n).clamp(0, max) as u16;
             }
-            Action::ToggleHelp => self.help = !self.help,
-            Action::OpenPicker => {
-                self.help = false;
-                self.picker = Some(Picker {
-                    original: self.theme,
-                    scroll: 0,
-                });
+            Action::OpenSettings(tab) => self.open_settings(tab),
+            Action::NextTab(n) => {
+                if let Some(tab) = self.settings {
+                    self.open_settings(tab.step(n));
+                }
             }
-            Action::PickerMove(n) => {
+            Action::ScrollSettings(n) => self.scroll_settings(n),
+            Action::ThemeMove(n) => {
                 let last = self.themes.len() as i64 - 1;
                 let index = (self.theme as i64 + n as i64).clamp(0, last);
-                self.set_theme(index as usize);
+                self.choose_theme(index as usize);
             }
-            Action::PickerPick(index) => self.set_theme(index),
-            Action::PickerApply => {
-                if self.picker.take().is_some() {
-                    // Lưu thất bại thì theme vẫn dùng được cho lần chạy này.
-                    let _ = self.config.set_theme(self.theme().id);
-                }
-            }
-            Action::OpenOptions => {
-                self.help = false;
-                self.options = Some(0);
-            }
+            Action::ThemePick(index) => self.choose_theme(index),
             Action::OptionCursor(n) => {
-                if let Some(cursor) = self.options.as_mut() {
-                    *cursor = (*cursor as i32 + n).clamp(0, options::COUNT as i32 - 1) as usize;
-                }
+                self.option_cursor =
+                    (self.option_cursor as i32 + n).clamp(0, options::COUNT as i32 - 1) as usize;
             }
             Action::OptionToggle(index) => self.toggle_option(index),
-            Action::OpenCalendars => {
-                self.help = false;
-                self.page = Some(CalendarPage::default());
-            }
             Action::Calendar(action) => self.apply_calendar(action),
-            Action::Close => {
-                if let Some(picker) = self.picker.take() {
-                    self.set_theme(picker.original);
-                } else if self.options.take().is_some() || self.close_calendar_layer() {
-                } else if self.help {
-                    self.help = false;
-                } else {
-                    self.quit = true;
+            Action::Close => match self.settings {
+                // Trong tab Lịch, `Esc` đóng form hoặc câu hỏi xác nhận trước.
+                Some(tab) => {
+                    if tab != Tab::Calendars || !self.close_calendar_layer() {
+                        self.close_settings();
+                    }
                 }
-            }
-            Action::CloseDialog => {
-                if let Some(picker) = self.picker.take() {
-                    self.set_theme(picker.original);
-                }
-                self.options = None;
-                self.page = None;
-                self.help = false;
-            }
+                None => self.quit = true,
+            },
+            Action::CloseSettings => self.close_settings(),
             Action::Quit => self.quit = true,
         }
     }
@@ -282,22 +257,8 @@ impl App {
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
         }
-        if let Some(cursor) = self.options {
-            return options::key(cursor, key);
-        }
-        if let Some(page) = &self.page {
-            return self.calendar_key(page, key);
-        }
-        if self.picker.is_some() {
-            return match key.code {
-                KeyCode::Up | KeyCode::Char('k') => Some(Action::PickerMove(-1)),
-                KeyCode::Down | KeyCode::Char('j') => Some(Action::PickerMove(1)),
-                KeyCode::Home => Some(Action::PickerMove(-(self.themes.len() as i32))),
-                KeyCode::End => Some(Action::PickerMove(self.themes.len() as i32)),
-                KeyCode::Enter => Some(Action::PickerApply),
-                KeyCode::Esc | KeyCode::Char('q' | 't' | 'T') => Some(Action::Close),
-                _ => None,
-            };
+        if let Some(tab) = self.settings {
+            return self.settings_key(tab, key);
         }
         Some(match key.code {
             KeyCode::Left if shift => Action::Years(-1),
@@ -309,10 +270,7 @@ impl App {
             KeyCode::Up => Action::Days(-7),
             KeyCode::Down => Action::Days(7),
             KeyCode::Home | KeyCode::Char('.') => Action::Today,
-            KeyCode::Char('?') => Action::ToggleHelp,
-            KeyCode::Char('t' | 'T') => Action::OpenPicker,
-            KeyCode::Char('c') => Action::OpenCalendars,
-            KeyCode::Char('o') => Action::OpenOptions,
+            KeyCode::Char(c) if let Some(tab) = Tab::from_key(c) => Action::OpenSettings(tab),
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Esc => Action::Close,
             _ => return None,
@@ -322,41 +280,16 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
-        let dialog_open =
-            self.help || self.picker.is_some() || self.options.is_some() || self.page.is_some();
-        if dialog_open
-            && mouse.kind == MouseEventKind::Down(MouseButton::Left)
-            && self.dialog.is_some_and(|rect| !rect.contains(pos))
-        {
-            return Some(Action::CloseDialog);
-        }
-        if self.help {
+        if let Some(tab) = self.settings {
             return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left)
+                    if self.dialog.is_some_and(|rect| !rect.contains(pos)) =>
+                {
+                    Some(Action::CloseSettings)
+                }
                 MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
-                _ => None,
-            };
-        }
-        if self.options.is_some() {
-            return match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
-                MouseEventKind::ScrollUp => Some(Action::OptionCursor(-1)),
-                MouseEventKind::ScrollDown => Some(Action::OptionCursor(1)),
-                _ => None,
-            };
-        }
-        if self.page.is_some() {
-            return match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
-                MouseEventKind::ScrollUp => Some(Action::Calendar(CalendarAction::Cursor(-1))),
-                MouseEventKind::ScrollDown => Some(Action::Calendar(CalendarAction::Cursor(1))),
-                _ => None,
-            };
-        }
-        if self.picker.is_some() {
-            return match mouse.kind {
-                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
-                MouseEventKind::ScrollUp => Some(Action::PickerMove(-1)),
-                MouseEventKind::ScrollDown => Some(Action::PickerMove(1)),
+                MouseEventKind::ScrollUp => Some(self.settings_scroll(tab, -1)),
+                MouseEventKind::ScrollDown => Some(self.settings_scroll(tab, 1)),
                 _ => None,
             };
         }
@@ -535,24 +468,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     render_footer(frame, app, &st, footer);
 
-    if app.help {
+    if app.settings.is_some() {
+        // Màn hình Cài đặt nhận mọi cú bấm.
         app.hits.clear();
-        render_help(frame, app, &st, area);
-    }
-    if app.picker.is_some() {
-        // Bộ chọn theme nhận mọi cú bấm.
-        app.hits.clear();
-        render_picker(frame, app, &st, area);
-    }
-    if app.options.is_some() {
-        // Màn hình tùy chọn nhận mọi cú bấm.
-        app.hits.clear();
-        options::render(frame, app, &st, area);
-    }
-    if app.page.is_some() {
-        // Trang cấu hình lịch nhận mọi cú bấm.
-        app.hits.clear();
-        calendar_page::render(frame, app, &st, area);
+        settings::render(frame, app, &st, area);
     }
 }
 
@@ -584,13 +503,12 @@ fn render_button_row(
     }
 }
 
-/// Hàng nút ở cuối màn hình: các màn hình phụ, trợ giúp và thoát.
+/// Hàng nút ở cuối màn hình: ba tab của Cài đặt và thoát.
 fn render_footer(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let items = [
-        (" c Lịch ", Action::OpenCalendars),
-        (" o Tùy chọn ", Action::OpenOptions),
-        (" t Theme ", Action::OpenPicker),
-        (" ? Trợ giúp ", Action::ToggleHelp),
+        (" o Tùy chọn ", Action::OpenSettings(Tab::Options)),
+        (" c Lịch ", Action::OpenSettings(Tab::Calendars)),
+        (" t Theme ", Action::OpenSettings(Tab::Theme)),
         (" q Thoát ", Action::Quit),
     ]
     .map(|(label, action)| (label.to_string(), action, false));
@@ -931,8 +849,8 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     )
 }
 
-/// Vẽ khung của một hộp thoại: nền trống, viền đôi, tiêu đề bên trái và nút
-/// `[x]` bên phải. Ghi lại vùng của hộp thoại: bấm bên ngoài thì đóng nó.
+/// Vẽ khung của màn hình Cài đặt: nền trống, viền đôi, tiêu đề bên trái và nút
+/// `[x]` bên phải. Ghi lại vùng của khung: bấm bên ngoài thì đóng nó.
 /// Trả về vùng bên trong.
 fn dialog_frame(frame: &mut Frame, app: &mut App, st: &Styles, rect: Rect, title: &str) -> Rect {
     frame.render_widget(Clear, rect);
@@ -955,75 +873,6 @@ fn dialog_frame(frame: &mut Frame, app: &mut App, st: &Styles, rect: Rect, title
     }
     app.dialog = Some(rect);
     inner
-}
-
-fn render_help(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
-    let rows = [
-        ("← →", "ngày trước / ngày sau"),
-        ("↑ ↓", "tuần trước / tuần sau"),
-        ("Shift+↑ ↓", "tháng trước / tháng sau"),
-        ("Shift+← →", "năm trước / năm sau"),
-        ("Home, .", "về hôm nay"),
-        ("t", "chọn theme"),
-        ("c", "cấu hình lịch"),
-        ("o", "tùy chọn"),
-        ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
-        ("?", "đóng trợ giúp"),
-        ("Esc", "đóng hộp thoại; thoát khi không có hộp thoại"),
-        ("q", "thoát"),
-    ];
-    let lines: Vec<Line> = rows
-        .iter()
-        .map(|(key, what)| {
-            Line::from(vec![
-                Span::styled(format!("{key:>10}  "), st.special),
-                Span::styled(*what, st.text),
-            ])
-        })
-        .collect();
-    let rect = centered(area, 56, lines.len() as u16 + 2);
-    let inner = dialog_frame(frame, app, st, rect, "Trợ giúp");
-    frame.render_widget(Paragraph::new(lines), inner);
-}
-
-fn render_picker(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
-    let count = app.themes.len();
-    // Viền (2) + dòng nút (1).
-    let rect = centered(area, PICKER_WIDTH, count as u16 + 3);
-    let visible = rect.height.saturating_sub(3) as usize;
-    if visible == 0 {
-        return;
-    }
-    let Some(picker) = app.picker.as_mut() else {
-        return;
-    };
-    // Giữ theme đang chọn trong vùng nhìn thấy.
-    if app.theme < picker.scroll {
-        picker.scroll = app.theme;
-    } else if app.theme >= picker.scroll + visible {
-        picker.scroll = app.theme + 1 - visible;
-    }
-    let scroll = picker.scroll;
-
-    let inner = dialog_frame(frame, app, st, rect, "Theme");
-
-    for (row, index) in (scroll..count).take(visible).enumerate() {
-        let line = Rect::new(inner.x, inner.y + row as u16, inner.width, 1);
-        let style = if index == app.theme {
-            st.selected
-        } else if app.hovered(line) {
-            st.text.add_modifier(Modifier::REVERSED)
-        } else {
-            st.text
-        };
-        let name = format!(" {}", app.themes[index].name);
-        frame.render_widget(Paragraph::new(name).style(style), line);
-        app.hits.push((line, Action::PickerPick(index)));
-    }
-
-    let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [(" Enter Áp dụng ".to_string(), Action::PickerApply, false)];
-    render_button_row(frame, app, st, buttons, &items);
 }
 
 #[cfg(test)]
@@ -1120,55 +969,225 @@ mod tests {
     }
 
     #[test]
-    fn esc_closes_help_before_quitting() {
+    fn esc_closes_settings_before_quitting() {
         let mut app = app();
+        // `?` không còn là phím tắt.
         press(&mut app, KeyCode::Char('?'), KeyModifiers::NONE);
-        assert!(app.help);
+        assert_eq!(app.settings, None);
+        press(&mut app, KeyCode::Char('c'), KeyModifiers::NONE);
+        assert_eq!(app.settings, Some(Tab::Calendars));
         press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
-        assert!(!app.help && !app.quit);
+        assert!(app.settings.is_none() && !app.quit);
         press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
         assert!(app.quit);
     }
 
     #[test]
-    fn picker_previews_applies_and_cancels() {
-        let mut app = app();
+    fn shortcuts_open_and_switch_tabs() {
         let none = KeyModifiers::NONE;
-        assert_eq!(app.theme().id, "parallax");
+        let mut app = app();
+        for (key, tab) in [
+            ('c', Tab::Calendars),
+            ('o', Tab::Options),
+            ('t', Tab::Theme),
+            ('T', Tab::Theme),
+            ('i', Tab::About),
+        ] {
+            let mut app = app_with_calendars();
+            press(&mut app, KeyCode::Char(key), none);
+            assert_eq!(app.settings, Some(tab), "{key}");
+        }
 
-        // Esc quay lại theme cũ.
-        press(&mut app, KeyCode::Char('t'), none);
-        press(&mut app, KeyCode::Down, none);
-        assert_eq!(app.theme().id, "prism");
-        assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
-        press(&mut app, KeyCode::Esc, none);
-        assert_eq!(app.theme().id, "parallax");
-        assert!(!app.quit && app.config.theme().is_none());
+        // Trong Cài đặt: phím tắt nhảy đến tab; phím của tab đang hiện không làm gì.
+        press(&mut app, KeyCode::Char('o'), none);
+        press(&mut app, KeyCode::Char('o'), none);
+        assert_eq!(app.settings, Some(Tab::Options));
+        press(&mut app, KeyCode::Char('i'), none);
+        assert_eq!(app.settings, Some(Tab::About));
+        // Tab và Shift+Tab chuyển tab, quay vòng. Tab đầu tiên là Tùy chọn.
+        press(&mut app, KeyCode::Tab, none);
+        assert_eq!(app.settings, Some(Tab::Options));
+        press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+        assert_eq!(app.settings, Some(Tab::About));
+        press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+        assert_eq!(app.settings, Some(Tab::Keys));
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains("Shift+Tab") && screen.contains("tab Giới thiệu"));
 
-        // Enter áp dụng và yêu cầu lưu.
-        press(&mut app, KeyCode::Char('T'), none);
-        press(&mut app, KeyCode::Up, none);
-        press(&mut app, KeyCode::Enter, none);
-        assert_eq!(app.theme().id, "nord");
-        assert_eq!(app.config.theme(), Some("nord"));
-        assert_eq!(app.opts.theme.id, "nord");
+        // Bấm vào tên tab.
+        click(&mut app, Action::OpenSettings(Tab::Theme));
+        assert_eq!(app.settings, Some(Tab::Theme));
     }
 
     #[test]
-    fn picker_with_mouse() {
+    fn form_keeps_letters_and_tab() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_calendars();
+        press(&mut app, KeyCode::Char('c'), none);
+        press(&mut app, KeyCode::Char('a'), none);
+        // Trong form, `o`, `t`, `i`, `q` là chữ, và Tab chuyển trường.
+        type_text(&mut app, "otiq");
+        press(&mut app, KeyCode::Tab, none);
+        assert_eq!(app.settings, Some(Tab::Calendars));
+        let screen = draw(&mut app, 100, 30);
+        assert!(screen.contains("otiq"), "{screen}");
+        // Esc đóng form trước, rồi đóng Cài đặt.
+        press(&mut app, KeyCode::Esc, none);
+        assert_eq!(app.settings, Some(Tab::Calendars));
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.settings.is_none() && !app.quit);
+    }
+
+    #[test]
+    fn theme_tab_saves_at_once() {
         let mut app = app();
-        draw(&mut app, 120, 40);
-        click(&mut app, Action::OpenPicker);
+        let none = KeyModifiers::NONE;
+        assert_eq!(app.theme().id, "parallax");
+        press(&mut app, KeyCode::Char('t'), none);
+        press(&mut app, KeyCode::Down, none);
+        assert_eq!(app.theme().id, "prism");
+        assert_eq!(app.config.theme(), Some("prism"));
+        assert_eq!(app.opts.theme.id, "prism");
+        assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
+        // Esc giữ theme đã chọn.
+        press(&mut app, KeyCode::Esc, none);
+        assert_eq!(app.theme().id, "prism");
+
+        // Chuột: bấm vào tên theme.
+        app.apply(Action::OpenSettings(Tab::Theme));
         let screen = draw(&mut app, 120, 40);
-        assert!(screen.contains(" Parallax"));
-        assert!(screen.contains("Enter Áp dụng"));
-        // Bấm ngoài bộ chọn không làm gì.
+        assert!(screen.contains("Parallax") && screen.contains("↑↓ Thay đổi"));
         assert!(!app.hits.iter().any(|(_, a)| matches!(a, Action::Select(_))));
-        click(&mut app, Action::PickerPick(0));
-        assert_eq!(app.theme().id, "acid");
-        draw(&mut app, 120, 40);
-        click(&mut app, Action::PickerApply);
+        click(&mut app, Action::ThemePick(0));
         assert_eq!(app.config.theme(), Some("acid"));
+    }
+
+    #[test]
+    fn about_tab() {
+        let mut app = app();
+        app.apply(Action::OpenSettings(Tab::About));
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains(&format!("lich {}", env!("CARGO_PKG_VERSION"))));
+        assert!(screen.contains("MIT") && screen.contains("Hồ Ngọc Đức"));
+        assert!(screen.contains("Cấu hình") && screen.contains("không có"));
+        assert!(!screen.contains("vtop"));
+        // Tab đầu tiên là Tùy chọn, rồi đến Lịch.
+        let tabs = screen.lines().find(|l| l.contains("Giới thiệu")).unwrap();
+        assert!(tabs.find("Tùy chọn").unwrap() < tabs.find("Lịch").unwrap());
+        // Màn hình nhỏ: nội dung cuộn được.
+        draw(&mut app, MIN_WIDTH, MIN_HEIGHT);
+        assert!(app.text_max > 0);
+        app.apply(Action::ScrollSettings(99));
+        assert_eq!(app.text_scroll, app.text_max);
+        assert!(draw(&mut app, MIN_WIDTH, MIN_HEIGHT).contains("THIRD-PARTY"));
+    }
+
+    #[test]
+    fn settings_fit_the_smallest_window() {
+        for tab in Tab::ALL {
+            let mut app = app_with_calendars();
+            app.apply(Action::OpenSettings(tab));
+            let screen = draw(&mut app, MIN_WIDTH, MIN_HEIGHT);
+            for name in ["Lịch", "Tùy chọn", "Theme", "Phím tắt", "Giới thiệu"] {
+                assert!(screen.contains(name), "{tab:?} {name}\n{screen}");
+            }
+            assert!(screen.contains("[x]"), "{tab:?}\n{screen}");
+        }
+    }
+
+    #[test]
+    fn settings_footer_shows_the_keys_of_each_tab() {
+        let footer = |app: &mut App, w: u16, h: u16| {
+            let screen = draw(app, w, h);
+            let rect = app.dialog.unwrap();
+            let lines: Vec<String> = screen.lines().map(String::from).collect();
+            // Các dòng dưới đường kẻ cuối cùng của khung.
+            let bottom = (rect.y + rect.height - 1) as usize;
+            let rule = (rect.y as usize..bottom)
+                .rev()
+                .find(|&y| lines[y].contains("║──"))
+                .unwrap();
+            lines[rule + 1..bottom].join("\n")
+        };
+        let mut app = app_with_calendars();
+        for (tab, own) in [
+            (
+                Tab::Calendars,
+                vec!["Space Bật/tắt", "a Thêm", "R Cập nhật tất cả"],
+            ),
+            (Tab::Options, vec!["Space Đổi"]),
+            (Tab::Theme, vec!["↑↓ Thay đổi"]),
+            (Tab::Keys, vec![]),
+            (Tab::About, vec![]),
+        ] {
+            app.apply(Action::OpenSettings(tab));
+            for (w, h) in [(120, 40), (MIN_WIDTH, MIN_HEIGHT)] {
+                let text = footer(&mut app, w, h);
+                for item in own.iter().chain(&["Tab Chuyển tab", "Esc Đóng"]) {
+                    assert!(text.contains(item), "{tab:?} {w}: {item}\n{text}");
+                }
+            }
+            if tab != Tab::Theme {
+                assert!(!footer(&mut app, 120, 40).contains("Thay đổi"));
+            }
+        }
+        // Form thêm lịch có footer riêng; bấm "Esc Đóng form" đóng form.
+        app.apply(Action::OpenSettings(Tab::Calendars));
+        app.apply(Action::Calendar(CalendarAction::Add));
+        let text = footer(&mut app, 120, 40);
+        assert!(
+            text.contains("Enter Lưu") && text.contains("Esc Đóng form"),
+            "{text}"
+        );
+        click(&mut app, Action::Close);
+        assert_eq!(app.settings, Some(Tab::Calendars));
+        // Bấm "Tab Chuyển tab".
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::NextTab(1));
+        assert_eq!(app.settings, Some(Tab::Theme));
+    }
+
+    #[test]
+    fn about_tab_shows_the_config_file_and_its_limit() {
+        let mut app = app_with_calendars();
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let path = home
+            .clone()
+            .unwrap_or_else(std::env::temp_dir)
+            .join(".config/lich/config.toml");
+        app.config = Config::empty_at(path.clone());
+        let shown = settings::display_path(&path);
+        if home.is_some() && !cfg!(windows) {
+            assert_eq!(shown, "~/.config/lich/config.toml");
+        }
+        app.apply(Action::OpenSettings(Tab::About));
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains(&shown), "{screen}");
+        assert!(screen.contains("khi lich đã thoát, rồi mở lại"), "{screen}");
+        // Lưu ý này là dòng cuối, ngay sau dòng về giấy phép.
+        let rows: Vec<&str> = screen.lines().collect();
+        let license = rows.iter().position(|l| l.contains("THIRD-PARTY")).unwrap();
+        let note = rows
+            .iter()
+            .position(|l| l.contains("Sửa file cấu hình"))
+            .unwrap();
+        assert!(note > license && note <= license + 2, "{screen}");
+        // Tab Lịch không hiện file cấu hình.
+        app.apply(Action::OpenSettings(Tab::Calendars));
+        let screen = draw(&mut app, 120, 40);
+        assert!(!screen.contains(&shown) && !screen.contains("[[calendars]]"));
+    }
+
+    #[test]
+    fn footer_has_four_buttons() {
+        let mut app = app();
+        let screen = draw(&mut app, MIN_WIDTH, MIN_HEIGHT);
+        let footer = screen.lines().nth(MIN_HEIGHT as usize - 2).unwrap();
+        for label in ["c Lịch", "o Tùy chọn", "t Theme", "q Thoát"] {
+            assert!(footer.contains(label), "{footer}");
+        }
+        assert!(footer.find("Tùy chọn").unwrap() < footer.find("Lịch").unwrap());
+        assert!(!screen.contains("Trợ giúp"));
     }
 
     #[test]
@@ -1208,7 +1227,7 @@ mod tests {
     fn every_theme_renders() {
         let mut app = app();
         for index in 0..app.themes.len() {
-            app.apply(Action::PickerPick(index));
+            app.apply(Action::ThemePick(index));
             draw(&mut app, 100, 30);
         }
     }
@@ -1295,9 +1314,9 @@ mod tests {
         assert_eq!(app.calendars.list.len(), builtins);
         assert!(app.config.user_calendars().is_empty());
 
-        // Esc đóng trang, Esc lần nữa thoát.
+        // Esc đóng Cài đặt.
         press(&mut app, KeyCode::Esc, none);
-        assert!(app.page.is_none() && !app.quit);
+        assert!(app.settings.is_none() && app.page.is_none() && !app.quit);
     }
 
     #[test]
@@ -1338,12 +1357,15 @@ mod tests {
         press(&mut app, KeyCode::Right, none);
         assert_eq!(app.opts.week_start, WeekStart::Sunday);
         assert!(app.config.week_starts_sunday());
+        // Khung Cài đặt che lưới: đóng nó để xem lưới, rồi mở lại.
+        press(&mut app, KeyCode::Esc, none);
         let screen = draw(&mut app, 100, 30);
         let header = screen.lines().find(|l| l.contains("CN")).unwrap();
         assert!(header.find("CN").unwrap() < header.find("T2").unwrap());
+        press(&mut app, KeyCode::Char('o'), none);
+        press(&mut app, KeyCode::Down, none);
 
         // Chữ Hán và tự cập nhật.
-        press(&mut app, KeyCode::Down, none);
         press(&mut app, KeyCode::Char(' '), none);
         assert!(!app.opts.cjk && !app.config.show_cjk());
         press(&mut app, KeyCode::Down, none);
@@ -1356,7 +1378,7 @@ mod tests {
         assert_eq!(app.opts.week_start, WeekStart::Monday);
 
         press(&mut app, KeyCode::Esc, none);
-        assert!(app.options.is_none() && !app.quit);
+        assert!(app.settings.is_none() && !app.quit);
     }
 
     #[test]
@@ -1364,7 +1386,7 @@ mod tests {
         let mut app = app();
         app.no_cjk_flag = true;
         app.opts.cjk = false;
-        app.apply(Action::OpenOptions);
+        app.apply(Action::OpenSettings(Tab::Options));
         // Tắt rồi bật lại tùy chọn: cờ --no-cjk vẫn giữ chữ Hán tắt.
         app.apply(Action::OptionToggle(1));
         app.apply(Action::OptionToggle(1));
@@ -1392,8 +1414,16 @@ mod tests {
         app.calendars = Calendars::load(crate::calendars::configured(&config), None);
         std::fs::remove_dir_all(&dir).unwrap();
         app.selected = SolarDate::new(2026, 12, 22);
-        if std::env::var("OPEN").is_ok() {
-            app.apply(Action::OpenOptions);
+        // OPEN=c|o|t|i mở tab tương ứng; OPEN=k mở tab Phím tắt.
+        if let Ok(open) = std::env::var("OPEN") {
+            let tab = match open.chars().next() {
+                Some('k') => Some(Tab::Keys),
+                Some(c) => Tab::from_key(c),
+                None => None,
+            };
+            if let Some(tab) = tab {
+                app.apply(Action::OpenSettings(tab));
+            }
         }
         let w: u16 = std::env::var("W")
             .ok()
@@ -1485,24 +1515,18 @@ mod tests {
     }
 
     fn dialog_is_open(app: &App) -> bool {
-        app.help || app.picker.is_some() || app.options.is_some() || app.page.is_some()
+        app.settings.is_some()
     }
 
     #[test]
-    fn dialogs_close_with_x_or_outside_click() {
-        let openers = [
-            Action::ToggleHelp,
-            Action::OpenPicker,
-            Action::OpenOptions,
-            Action::OpenCalendars,
-        ];
-        for open in openers {
+    fn settings_close_with_x_or_outside_click() {
+        for tab in Tab::ALL {
+            let open = Action::OpenSettings(tab);
             // Nút [x].
             let mut app = app();
             app.apply(open);
             let screen = draw(&mut app, 120, 40);
             assert!(screen.contains("[x]"), "{open:?}");
-            assert!(!screen.contains("Esc Đóng") && !screen.contains("Esc Hủy"));
             click(&mut app, Action::Close);
             assert!(!dialog_is_open(&app) && !app.quit, "{open:?} [x]");
 
@@ -1519,15 +1543,17 @@ mod tests {
     }
 
     #[test]
-    fn outside_click_cancels_theme_preview() {
+    fn outside_click_keeps_the_chosen_theme() {
         let mut app = app();
         let original = app.theme().id;
-        app.apply(Action::OpenPicker);
-        app.apply(Action::PickerMove(1));
-        assert_ne!(app.theme().id, original);
+        app.apply(Action::OpenSettings(Tab::Theme));
+        app.apply(Action::ThemeMove(1));
+        let chosen = app.theme().id;
+        assert_ne!(chosen, original);
         draw(&mut app, 120, 40);
         click_at(&mut app, 0, 0);
-        assert_eq!(app.theme().id, original);
-        assert!(app.config.theme().is_none());
+        assert!(app.settings.is_none());
+        assert_eq!(app.theme().id, chosen);
+        assert_eq!(app.config.theme(), Some(chosen));
     }
 }

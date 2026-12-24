@@ -52,15 +52,22 @@ Trong chế độ tương tác:
 | `Shift+↑` `Shift+↓` | Tháng trước, tháng sau |
 | `Shift+←` `Shift+→` | Năm trước, năm sau |
 | `.` hoặc `Home` | Hôm nay |
-| `c` | Cấu hình lịch ICS |
-| `t` | Chọn theme |
-| `o` | Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
-| `?` | Trợ giúp |
-| `q` hoặc `Esc` | Thoát |
+| `o` | Cài đặt, tab Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
+| `c` | Cài đặt, tab Lịch: cấu hình lịch ICS |
+| `t` | Cài đặt, tab Theme |
+| `i` | Cài đặt, tab Giới thiệu |
+| `Tab` / `Shift+Tab` | Tab sau / tab trước (trong Cài đặt) |
+| `q` hoặc `Esc` | Đóng Cài đặt, hoặc thoát |
+
+Tab Phím tắt trong Cài đặt có danh sách đầy đủ của các phím.
 
 ## Lịch ICS và mạng
 
 App đọc ngày lễ và sự kiện từ lịch ICS. Trong chế độ tương tác, app tải lịch trong nền, nhiều nhất một lần mỗi ngày. Chế độ in không truy cập mạng. Xem [docs/network.md](docs/network.md).
+
+## File cấu hình
+
+App lưu cài đặt và lịch người dùng trong `config.toml`. Tab Giới thiệu hiện đường dẫn của file này. App chỉ đọc file khi khởi động, và ghi lại cả file mỗi khi bạn đổi một cài đặt trong app. Để sửa file bằng tay, hãy thoát `lich`, sửa file, rồi mở lại `lich`.
 
 ## Giấy phép
 

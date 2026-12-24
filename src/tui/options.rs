@@ -1,4 +1,4 @@
-//! Màn hình tùy chọn (`o`): ngày đầu tuần, chữ Hán, tự cập nhật lịch.
+//! Tab Tùy chọn (`o`): ngày đầu tuần, chữ Hán, tự cập nhật lịch.
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -6,13 +6,13 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::{Action, App, Styles, centered, dialog_frame, render_button_row};
+use super::{Action, App, Styles};
 use crate::print::WeekStart;
 
 /// Số tùy chọn.
 pub(super) const COUNT: usize = 3;
 
-/// Phím khi màn hình tùy chọn đang mở.
+/// Phím của tab Tùy chọn.
 pub(super) fn key(cursor: usize, key: KeyEvent) -> Option<Action> {
     match key.code {
         KeyCode::Up | KeyCode::Char('k') => Some(Action::OptionCursor(-1)),
@@ -20,7 +20,6 @@ pub(super) fn key(cursor: usize, key: KeyEvent) -> Option<Action> {
         KeyCode::Char(' ') | KeyCode::Enter | KeyCode::Left | KeyCode::Right => {
             Some(Action::OptionToggle(cursor))
         }
-        KeyCode::Esc | KeyCode::Char('q' | 'o') => Some(Action::Close),
         _ => None,
     }
 }
@@ -28,9 +27,7 @@ pub(super) fn key(cursor: usize, key: KeyEvent) -> Option<Action> {
 impl App {
     /// Đổi tùy chọn thứ `index`, áp dụng ngay và lưu vào config.
     pub(super) fn toggle_option(&mut self, index: usize) {
-        if let Some(cursor) = self.options.as_mut() {
-            *cursor = index;
-        }
+        self.option_cursor = index;
         // Lưu thất bại thì thay đổi vẫn áp dụng cho lần chạy này.
         match index {
             0 => {
@@ -59,8 +56,9 @@ impl App {
     }
 }
 
-pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
-    let cursor = app.options.unwrap_or(0);
+/// Vẽ tab Tùy chọn trong `inner`.
+pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect) {
+    let cursor = app.option_cursor;
     let check = |on: bool| if on { "[✓]" } else { "[ ]" };
     let week = match app.opts.week_start {
         WeekStart::Monday => "‹ Thứ Hai ›",
@@ -83,16 +81,16 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
         ),
     ];
 
-    let rect = centered(area, 52, rows.len() as u16 + 5);
-    let inner = dialog_frame(frame, app, st, rect, "Tùy chọn");
-    if inner.height < rows.len() as u16 + 2 {
+    if inner.height < rows.len() as u16 {
         return;
     }
+    // Các dòng tùy chọn không rộng quá 60 cột, để nhãn và giá trị không xa nhau.
+    let width = inner.width.min(60);
 
     for (i, (label, value)) in rows.iter().enumerate() {
-        let r = Rect::new(inner.x, inner.y + 1 + i as u16, inner.width, 1);
+        let r = Rect::new(inner.x, inner.y + i as u16, width, 1);
         let style = if i == cursor { st.selected } else { st.text };
-        let width = inner.width as usize;
+        let width = width as usize;
         let pad = width.saturating_sub(label.chars().count() + value.chars().count() + 3);
         frame.render_widget(
             Paragraph::new(Line::from(vec![Span::styled(
@@ -103,12 +101,4 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
         );
         app.hits.push((r, Action::OptionToggle(i)));
     }
-
-    let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [(
-        " Space Đổi ".to_string(),
-        Action::OptionToggle(cursor),
-        false,
-    )];
-    render_button_row(frame, app, st, buttons, &items);
 }

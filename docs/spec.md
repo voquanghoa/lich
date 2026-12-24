@@ -106,7 +106,7 @@ enabled = true
   2. Bản nhúng, nếu không có cache.
 - Khi người dùng cài app mới, app xóa cache. Như vậy, bản cache không bao giờ cũ hơn bản nhúng.
 - Khi người dùng tắt một lịch, app giữ cache của lịch đó, nhưng không tải và không parse lịch đó.
-- App không hiện thông báo cập nhật. Trang cấu hình lịch hiện thời điểm cập nhật cuối của mỗi lịch.
+- App không hiện thông báo cập nhật. Tab Lịch của màn hình Cài đặt hiện thời điểm cập nhật cuối của mỗi lịch.
 - Tùy chọn "Tự cập nhật lịch" tắt mọi cập nhật trong nền.
 - Tài liệu ghi rõ mọi URL mà app truy cập.
 
@@ -125,8 +125,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
 - Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết".
 - Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
-- Mọi hộp thoại (trợ giúp, theme, tùy chọn, cấu hình lịch) có nút `[x]` ở bên phải viền trên. Bấm `[x]` hoặc phím `Esc` thì đóng hộp thoại (với form thêm lịch: chỉ đóng form). Bấm chuột bên ngoài hộp thoại thì đóng hẳn hộp thoại; với bộ chọn theme, việc này hủy theme đang xem thử.
-- Hàng cuối màn hình có các nút `c Lịch`, `o Tùy chọn`, `t Theme`, `? Trợ giúp` và `q Thoát`.
+- Hàng cuối màn hình có các nút `o Tùy chọn`, `c Lịch`, `t Theme` và `q Thoát`. Ba nút đầu mở màn hình Cài đặt ở tab tương ứng.
 
 ### Lưới tháng
 
@@ -138,7 +137,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
   - Nhiều nhất 3 chấm `•`.
 - Mỗi chấm có màu của một lịch:
   - Mỗi lịch có nhiều nhất một chấm trong một ô.
-  - App chọn 3 lịch đầu tiên có sự kiện trong ngày đó, theo thứ tự trong trang cấu hình lịch: lịch có sẵn trước, rồi lịch người dùng theo thứ tự thêm vào.
+  - App chọn 3 lịch đầu tiên có sự kiện trong ngày đó, theo thứ tự trong tab Lịch: lịch có sẵn trước, rồi lịch người dùng theo thứ tự thêm vào.
 - Màu của ô:
   - Thứ Bảy và Chủ nhật có màu riêng. Màu Chủ nhật sáng hơn.
   - Một sự kiện cả ngày của lịch có `day_off: true` làm ô dùng màu Chủ nhật.
@@ -168,11 +167,11 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 | `Shift+↑` `Shift+↓` | Tháng trước / tháng sau |
 | `Shift+←` `Shift+→` | Năm trước / năm sau |
 | `Home`, `.` | Về hôm nay |
-| `t`, `T` | Bộ chọn theme |
-| `c` | Trang cấu hình lịch |
-| `o` | Màn hình tùy chọn |
-| `?` | Trợ giúp |
-| `q`, `Esc` | Thoát, hoặc đóng màn hình phụ |
+| `o` | Cài đặt, tab Tùy chọn |
+| `c` | Cài đặt, tab Lịch |
+| `t`, `T` | Cài đặt, tab Theme |
+| `i` | Cài đặt, tab Giới thiệu |
+| `q`, `Esc` | Thoát, hoặc đóng màn hình Cài đặt |
 
 - `←` `→` `↑` `↓` đi theo lịch thật. Khi ngày mới ở tháng khác, lưới chuyển sang tháng đó.
 - `Shift+mũi tên` giữ ngày trong tháng. Nếu ngày đó không có trong tháng mới, app chọn ngày cuối tháng. Ví dụ: 31/01 → 28 hoặc 29/02, và 29/02/2024 → 28/02/2025.
@@ -183,11 +182,27 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Click vào nút để điều hướng.
 - Click vào ô ngày để chọn ngày đó.
 - Cuộn lên hoặc xuống để đổi tháng.
-- Các màn hình phụ hỗ trợ chuột.
+- Màn hình Cài đặt hỗ trợ chuột.
 
-### Bộ chọn theme (`t`)
+### Màn hình Cài đặt
 
-- Bộ chọn có 29 theme của `vtop2`, ở định dạng JSON vtop/blessed. Theme mặc định là `parallax`.
+- Màn hình có 5 tab: `Tùy chọn · Lịch · Theme · Phím tắt · Giới thiệu`.
+- Viền trên có tiêu đề ` Cài đặt ` ở bên trái và nút `[x]` ở bên phải. Hàng đầu bên trong là hàng tab; tab đang hiện có màu nổi bật. Một đường kẻ ngăn hàng tab với nội dung của tab.
+- Đáy màn hình có một footer hướng dẫn, ngăn với nội dung bằng một đường kẻ:
+  - Footer hiện các phím riêng của tab đang hiện, rồi `Tab Chuyển tab` và `Esc Đóng`. Ví dụ: tab Lịch có `Space Bật/tắt`, `a Thêm`, `d Xóa`, `r Cập nhật` và `R Cập nhật tất cả`; tab Tùy chọn có `Space Đổi`; tab Theme có `↑↓ Thay đổi`.
+  - Form thêm lịch có footer riêng: `Enter Lưu`, `Tab Trường sau`, `Esc Đóng form`. Câu hỏi xác nhận xóa có `y Xóa` và `Esc Hủy`.
+  - Footer xuống dòng khi thiếu chỗ. Click vào một mục của footer có cùng tác dụng như phím đó.
+- Mọi tab dùng cùng một kích thước: khoảng 80% terminal, không lớn hơn 90×30. Nội dung dài hơn khung thì cuộn.
+- Phím tắt trên màn hình chính: `o` (Tùy chọn), `c` (Lịch), `t` (Theme), `i` (Giới thiệu). Tab Phím tắt không có phím tắt.
+- Trong màn hình Cài đặt:
+  - `o` `c` `t` `i` nhảy đến tab tương ứng. Phím của tab đang hiện không làm gì.
+  - `Tab` / `Shift+Tab` chuyển sang tab sau / tab trước, quay vòng. Click vào tên tab cũng chuyển tab.
+  - Khi form thêm lịch hoặc câu hỏi xác nhận xóa đang mở, mọi phím thuộc về form hoặc câu hỏi đó.
+- `Esc`, `q` hoặc nút `[x]` đóng màn hình. Khi form thêm lịch đang mở, `Esc` chỉ đóng form. Bấm chuột bên ngoài khung thì đóng hẳn màn hình.
+
+### Tab Theme (`t`)
+
+- Tab có 29 theme của `vtop2`, ở định dạng JSON vtop/blessed. Theme mặc định là `parallax`.
 - Theme thêm các trường màu tùy chọn cho lịch:
   - Thứ Bảy, Chủ nhật
   - Hôm nay, ngày được chọn
@@ -196,25 +211,37 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
   - Nút, nút đang hover
 - Nếu một trường không có, app suy ra màu từ 10 slot cũ.
 - App dùng truecolor khi `COLORTERM` là `truecolor` hoặc `24bit`. Nếu không, app làm tròn màu về 256 màu.
-- Bộ chọn xem trước theme khi di chuyển. `Enter` áp dụng và lưu theme. `Esc` hủy.
+- `↑` `↓`, `j` `k`, cuộn chuột hoặc click chọn theme. App áp dụng và lưu theme ngay. Không có bước xem thử hoặc hủy.
 - Thứ tự chọn theme khi khởi động: `--theme`, rồi theme đã lưu, rồi `parallax`.
 
-### Trang cấu hình lịch (`c`)
+### Tab Lịch (`c`)
 
-- Trang có hai phần: "Có sẵn" và "Của bạn".
+- Tab có hai phần: "Có sẵn" và "Của bạn".
 - Mỗi dòng có `[✓]` (lịch đang bật) hoặc `[ ]`, tên lịch, thời điểm cập nhật cuối và tên host.
 - `Space` hoặc click bật hoặc tắt lịch.
 - `a` thêm một lịch người dùng. Form có các trường tên, URL hoặc đường dẫn file, và màu.
 - `d` xóa lịch người dùng sau khi người dùng xác nhận.
 - `r` cập nhật lịch đang chọn ngay. `R` cập nhật mọi lịch đang bật.
-- `Esc` đóng trang.
 
-### Màn hình tùy chọn (`o`)
+### Tab Tùy chọn (`o`)
 
 - Ngày đầu tuần: Thứ Hai (mặc định) hoặc Chủ nhật.
 - Hiện chữ Hán: bật hoặc tắt. Flag `--no-cjk` vẫn tắt chữ Hán cho một lần chạy.
 - Tự cập nhật lịch: bật hoặc tắt.
 - App áp dụng thay đổi ngay và lưu vào `config.toml`.
+
+### Tab Phím tắt
+
+- Danh sách các phím của màn hình chính và của màn hình Cài đặt.
+
+### Tab Giới thiệu (`i`)
+
+- Tên app, phiên bản, mô tả, tác giả, giấy phép MIT và link repo.
+- Đường dẫn của `config.toml` và thư mục cache.
+- Một lưu ý về hạn chế của file cấu hình: app chỉ đọc `config.toml` khi khởi động, và ghi lại cả file mỗi khi người dùng đổi một cài đặt trong app. Để sửa file bằng tay, người dùng thoát app, sửa file, rồi mở lại app.
+- Ghi công: thuật toán âm lịch của Hồ Ngọc Đức và ý tưởng từ lich.day.
+- Một dòng ghi rằng file `THIRD-PARTY-LICENSES` đi kèm bản phát hành.
+- Tab không truy cập mạng: nó không kiểm tra phiên bản mới.
 
 ## Chế độ in
 
