@@ -57,6 +57,7 @@ Trong chế độ tương tác:
 | `t` | Cài đặt, tab Theme |
 | `i` | Cài đặt, tab Giới thiệu |
 | `Tab` / `Shift+Tab` | Tab sau / tab trước (trong Cài đặt) |
+| `Tab` | Chuyển giữa lịch tháng và danh sách sự kiện; `Enter` mở chi tiết sự kiện |
 | `q` hoặc `Esc` | Đóng Cài đặt, hoặc thoát |
 
 Tab Phím tắt trong Cài đặt có danh sách đầy đủ của các phím.

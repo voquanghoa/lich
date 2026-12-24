@@ -277,7 +277,7 @@ fn render_themes(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
 }
 
 /// Một mục của footer: phím, việc của phím, và hành động khi bấm chuột vào mục.
-type FooterItem = (&'static str, &'static str, Option<Action>);
+pub(super) type FooterItem = (&'static str, &'static str, Option<Action>);
 
 /// Khoảng cách giữa hai mục của footer.
 const FOOTER_GAP: u16 = 3;
@@ -332,7 +332,7 @@ fn item_width(item: &FooterItem) -> u16 {
 }
 
 /// Chia các mục của footer thành các dòng rộng không quá `width`.
-fn footer_rows(items: &[FooterItem], width: u16) -> Vec<Vec<FooterItem>> {
+pub(super) fn footer_rows(items: &[FooterItem], width: u16) -> Vec<Vec<FooterItem>> {
     let mut rows: Vec<Vec<FooterItem>> = Vec::new();
     let mut used = 0;
     for &item in items {
@@ -352,7 +352,7 @@ fn footer_rows(items: &[FooterItem], width: u16) -> Vec<Vec<FooterItem>> {
 }
 
 /// Vẽ đường kẻ ở dòng `top` và các dòng của footer bên dưới nó.
-fn render_footer(
+pub(super) fn render_footer(
     frame: &mut Frame,
     app: &mut App,
     st: &Styles,
@@ -392,7 +392,7 @@ fn render_footer(
 }
 
 /// Bảng phím của tab Phím tắt.
-const KEYS: [(&str, &[(&str, &str)]); 3] = [
+const KEYS: [(&str, &[(&str, &str)]); 4] = [
     (
         "Lịch tháng",
         &[
@@ -402,7 +402,18 @@ const KEYS: [(&str, &[(&str, &str)]); 3] = [
             ("Shift+← →", "năm trước / năm sau"),
             ("Home, .", "về hôm nay"),
             ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
+            ("Tab", "chuyển đến danh sách sự kiện"),
             ("q, Esc", "thoát"),
+        ],
+    ),
+    (
+        "Sự kiện",
+        &[
+            ("↑ ↓", "chọn sự kiện"),
+            ("Enter, click", "mở Chi tiết sự kiện"),
+            ("Tab, Esc", "về lịch tháng"),
+            ("1-9", "mở link (trong Chi tiết sự kiện)"),
+            ("y", "copy tất cả (trong Chi tiết sự kiện)"),
         ],
     ),
     (

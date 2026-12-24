@@ -2,8 +2,10 @@
 
 mod calendar_page;
 mod detail;
+mod event_popup;
 mod options;
 mod settings;
+mod system;
 
 use std::io;
 use std::path::PathBuf;
@@ -23,6 +25,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
 
 pub use calendar_page::CalendarAction;
 use calendar_page::CalendarPage;
+use event_popup::EventPopup;
 pub use settings::Tab;
 
 use crate::calendars::{Calendars, UpdateResult};
@@ -59,6 +62,21 @@ pub enum Action {
     ThemePick(usize),
     /// Đóng hẳn màn hình Cài đặt (bấm bên ngoài màn hình).
     CloseSettings,
+    /// `Tab` trên màn hình chính: chuyển vùng chọn giữa lưới và danh sách sự kiện.
+    ToggleFocus,
+    /// Chọn sự kiện cách sự kiện đang chọn `n` bước.
+    EventCursor(i32),
+    /// Mở Chi tiết sự kiện của sự kiện thứ `n` trong danh sách.
+    OpenEvent(usize),
+    /// Cuộn hộp Chi tiết sự kiện.
+    PopupScroll(i32),
+    /// Mở link thứ `n` (từ 0) của hộp Chi tiết sự kiện.
+    OpenLink(usize),
+    /// Copy trường thứ `n` của hộp Chi tiết sự kiện (`0` là tên sự kiện).
+    CopyField(usize),
+    CopyAll,
+    /// Đóng hộp Chi tiết sự kiện (bấm bên ngoài hộp).
+    ClosePopup,
     /// Di chuyển con trỏ trong tab Tùy chọn.
     OptionCursor(i32),
     /// Đổi tùy chọn thứ `n`.
@@ -67,6 +85,14 @@ pub enum Action {
     /// `Esc`: đóng form hoặc màn hình Cài đặt, hoặc thoát nếu không có màn hình nào.
     Close,
     Quit,
+}
+
+/// Khung đang nhận phím mũi tên trên màn hình chính.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Focus {
+    #[default]
+    Grid,
+    Events,
 }
 
 /// Trạng thái của chế độ tương tác.
@@ -82,6 +108,19 @@ pub struct App {
     updates: Vec<Receiver<UpdateResult>>,
     /// Khóa các lịch đang tải theo yêu cầu của người dùng (`r`, `R`).
     manual: Vec<String>,
+    /// Vùng chọn: lưới tháng hoặc danh sách sự kiện.
+    pub focus: Focus,
+    /// Sự kiện đang chọn trong danh sách.
+    event_cursor: usize,
+    /// Dòng đầu tiên đang hiện trong khung Sự kiện.
+    event_scroll: u16,
+    /// Hộp Chi tiết sự kiện, nếu đang mở.
+    popup: Option<EventPopup>,
+    /// Nội dung copy cuối cùng và link mở cuối cùng (để test).
+    last_copy: Option<String>,
+    last_opened: Option<String>,
+    /// Vùng của khung Sự kiện, tính lại mỗi lần vẽ.
+    events_area: Rect,
     /// Tab đang hiện của màn hình Cài đặt, nếu màn hình đang mở.
     settings: Option<Tab>,
     /// Trạng thái của tab Lịch; có khi màn hình Cài đặt đang mở.
@@ -130,6 +169,13 @@ impl App {
             cache,
             updates: Vec::new(),
             manual: Vec::new(),
+            focus: Focus::Grid,
+            event_cursor: 0,
+            event_scroll: 0,
+            popup: None,
+            last_copy: None,
+            last_opened: None,
+            events_area: Rect::default(),
             settings: None,
             page: None,
             option_cursor: 0,
@@ -205,7 +251,10 @@ impl App {
             Action::Months(n) => self.select(nav::add_months(s, n)),
             Action::Years(n) => self.select(nav::add_years(s, n)),
             Action::Today => self.select(self.opts.today),
-            Action::Select(date) => self.select(date),
+            Action::Select(date) => {
+                self.focus = Focus::Grid;
+                self.select(date);
+            }
             Action::ScrollDetail(n) => {
                 let max = self.detail_lines.saturating_sub(1) as i32;
                 self.detail_scroll = (self.detail_scroll as i32 + n).clamp(0, max) as u16;
@@ -229,6 +278,10 @@ impl App {
             }
             Action::OptionToggle(index) => self.toggle_option(index),
             Action::Calendar(action) => self.apply_calendar(action),
+            Action::Close if self.popup.is_some() => self.popup = None,
+            Action::Close if self.settings.is_none() && self.focus == Focus::Events => {
+                self.focus = Focus::Grid;
+            }
             Action::Close => match self.settings {
                 // Trong tab Lịch, `Esc` đóng form hoặc câu hỏi xác nhận trước.
                 Some(tab) => {
@@ -239,6 +292,51 @@ impl App {
                 None => self.quit = true,
             },
             Action::CloseSettings => self.close_settings(),
+            Action::ToggleFocus => {
+                self.focus = match self.focus {
+                    Focus::Grid if self.event_count() > 0 => Focus::Events,
+                    _ => Focus::Grid,
+                };
+            }
+            Action::EventCursor(n) => {
+                let count = self.event_count();
+                if count > 0 {
+                    self.focus = Focus::Events;
+                    self.event_cursor =
+                        (self.event_cursor as i64 + n as i64).clamp(0, count as i64 - 1) as usize;
+                }
+            }
+            Action::OpenEvent(index) => self.open_event(index),
+            Action::PopupScroll(n) => {
+                if let Some(popup) = self.popup.as_mut() {
+                    popup.scroll_by(n);
+                }
+            }
+            Action::OpenLink(n) => {
+                if let Some(url) = self.popup.as_ref().and_then(|p| p.links.get(n)).cloned() {
+                    let opened = cfg!(test) || system::open(&url);
+                    let text = if opened {
+                        format!("Đang mở {url}")
+                    } else {
+                        format!("Không mở được {url}")
+                    };
+                    self.last_opened = Some(url);
+                    if let Some(popup) = self.popup.as_mut() {
+                        popup.show_toast(text);
+                    }
+                }
+            }
+            Action::CopyField(n) => {
+                if let Some((text, what)) = self.popup.as_ref().and_then(|p| p.copy_text(n)) {
+                    self.copy(text, what);
+                }
+            }
+            Action::CopyAll => {
+                if let Some(text) = self.popup.as_ref().map(EventPopup::copy_all) {
+                    self.copy(text, "tất cả");
+                }
+            }
+            Action::ClosePopup => self.popup = None,
             Action::Quit => self.quit = true,
         }
     }
@@ -247,6 +345,39 @@ impl App {
         if date != self.selected {
             self.selected = date;
             self.detail_scroll = 0;
+            self.event_cursor = 0;
+            self.event_scroll = 0;
+            if self.event_count() == 0 {
+                self.focus = Focus::Grid;
+            }
+        }
+    }
+
+    /// Số sự kiện chọn được trong khung Sự kiện.
+    fn event_count(&self) -> usize {
+        let (today, next) = detail::event_entries(self);
+        today.len() + next.len()
+    }
+
+    fn open_event(&mut self, index: usize) {
+        let (today, next) = detail::event_entries(self);
+        let Some(entry) = today.iter().chain(next.iter()).nth(index) else {
+            return;
+        };
+        let popup = EventPopup::new(entry, self.opts.today);
+        self.popup = Some(popup);
+        self.focus = Focus::Events;
+        self.event_cursor = index;
+    }
+
+    /// Copy `text` vào clipboard và báo trong hộp Chi tiết sự kiện.
+    fn copy(&mut self, text: String, what: &str) {
+        if !cfg!(test) {
+            system::copy(&text);
+        }
+        self.last_copy = Some(text);
+        if let Some(popup) = self.popup.as_mut() {
+            popup.show_toast(format!("Đã copy {}", what.to_lowercase()));
         }
     }
 
@@ -257,8 +388,23 @@ impl App {
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
         }
+        if let Some(popup) = &self.popup {
+            return event_popup::key(popup, key);
+        }
         if let Some(tab) = self.settings {
             return self.settings_key(tab, key);
+        }
+        if self.focus == Focus::Events {
+            match key.code {
+                KeyCode::Up | KeyCode::Char('k') => return Some(Action::EventCursor(-1)),
+                KeyCode::Down | KeyCode::Char('j') => return Some(Action::EventCursor(1)),
+                KeyCode::Enter => return Some(Action::OpenEvent(self.event_cursor)),
+                KeyCode::Tab | KeyCode::BackTab => return Some(Action::ToggleFocus),
+                KeyCode::Esc => return Some(Action::Close),
+                // Mũi tên trái phải không có việc trong danh sách.
+                KeyCode::Left | KeyCode::Right => return None,
+                _ => {}
+            }
         }
         Some(match key.code {
             KeyCode::Left if shift => Action::Years(-1),
@@ -270,6 +416,7 @@ impl App {
             KeyCode::Up => Action::Days(-7),
             KeyCode::Down => Action::Days(7),
             KeyCode::Home | KeyCode::Char('.') => Action::Today,
+            KeyCode::Tab | KeyCode::BackTab => Action::ToggleFocus,
             KeyCode::Char(c) if let Some(tab) = Tab::from_key(c) => Action::OpenSettings(tab),
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Esc => Action::Close,
@@ -280,6 +427,19 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
+        if self.popup.is_some() {
+            return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left)
+                    if self.dialog.is_some_and(|rect| !rect.contains(pos)) =>
+                {
+                    Some(Action::ClosePopup)
+                }
+                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
+                MouseEventKind::ScrollUp => Some(Action::PopupScroll(-1)),
+                MouseEventKind::ScrollDown => Some(Action::PopupScroll(1)),
+                _ => None,
+            };
+        }
         if let Some(tab) = self.settings {
             return match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left)
@@ -294,7 +454,10 @@ impl App {
             };
         }
         let in_detail = self.detail_area.contains(pos);
+        let in_events = self.events_area.contains(pos);
         match mouse.kind {
+            MouseEventKind::ScrollUp if in_events => Some(Action::EventCursor(-1)),
+            MouseEventKind::ScrollDown if in_events => Some(Action::EventCursor(1)),
             MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
             MouseEventKind::ScrollUp if in_detail => Some(Action::ScrollDetail(-1)),
             MouseEventKind::ScrollDown if in_detail => Some(Action::ScrollDetail(1)),
@@ -402,6 +565,7 @@ impl Styles {
 pub fn render(frame: &mut Frame, app: &mut App) {
     app.hits.clear();
     app.detail_area = Rect::default();
+    app.events_area = Rect::default();
     app.dialog = None;
     let st = Styles::new(app.theme(), app.opts.truecolor);
     let area = frame.area();
@@ -427,12 +591,12 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     let weeks = week_count(app.selected, app.opts.week_start);
     if body.width >= SIDE_BY_SIDE_WIDTH {
-        // Lưới và sự kiện ở bên trái, chi tiết ở bên phải.
+        // Lưới và Chi tiết ngày ở bên trái, Sự kiện ở bên phải.
         let cell_width = ((body.width * 52 / 100).saturating_sub(2) / 7).clamp(7, 12);
-        // Khung "Sự kiện" cần ít nhất 5 dòng (viền, dòng trống, 2 dòng chữ).
-        // Không đủ chỗ thì bỏ khung đó, và khung lịch tháng kéo dài tới đáy.
+        // Khung Chi tiết ngày cần ít nhất 5 dòng. Không đủ chỗ thì bỏ khung đó,
+        // và khung lịch tháng kéo dài tới đáy.
         let natural = grid_height(weeks, 3);
-        let grid_rows = if body.height >= natural + EVENTS_MIN_HEIGHT {
+        let grid_rows = if body.height >= natural + DETAIL_MIN_HEIGHT {
             natural
         } else {
             body.height
@@ -443,27 +607,40 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             Constraint::Min(0),
         ])
         .areas(body);
-        let [grid, events] =
+        let [grid, detail] =
             Layout::vertical([Constraint::Length(grid_rows), Constraint::Min(0)]).areas(left);
         render_grid(frame, app, &st, grid);
-        render_events(frame, app, &st, events);
-        render_detail(frame, app, &st, right, false);
+        render_detail(frame, app, &st, detail);
+        render_events(frame, app, &st, right);
     } else {
-        // Màn hình hẹp: khung chi tiết ở dưới, và bảng phủ hết chiều rộng.
-        // Đủ chỗ thì có đường kẻ giữa các tuần và chừa ít nhất 12 dòng cho
-        // khung chi tiết. Khung chi tiết cần ít nhất 5 dòng; không đủ thì bỏ
-        // khung đó, và bảng kéo dài tới đáy.
+        // Màn hình hẹp: lưới, rồi Sự kiện, rồi Chi tiết ngày; bảng phủ hết
+        // chiều rộng. Đủ chỗ thì có đường kẻ giữa các tuần và chừa ít nhất 12
+        // dòng cho hai khung dưới.
         let grid_rows = if body.height >= grid_height(weeks, 3) + 12 {
             grid_height(weeks, 3)
-        } else if body.height >= grid_height(weeks, 2) + DETAIL_MIN_HEIGHT {
+        } else if body.height >= grid_height(weeks, 2) + EVENTS_MIN_HEIGHT {
             grid_height(weeks, 2)
         } else {
             body.height
         };
-        let [grid, detail] =
+        let [grid, rest] =
             Layout::vertical([Constraint::Length(grid_rows), Constraint::Min(0)]).areas(body);
         render_grid(frame, app, &st, grid);
-        render_detail(frame, app, &st, detail, true);
+        if rest.height >= EVENTS_MIN_HEIGHT + DETAIL_MIN_HEIGHT {
+            // Khung Sự kiện vừa đủ cho các sự kiện, nhưng không cao quá 1/3.
+            let width = rest.width.saturating_sub(4) as usize;
+            let wanted = detail::event_lines(app, &st, width).0.len() as u16 + 3;
+            let events_rows = wanted
+                .min(rest.height / 3)
+                .max(EVENTS_MIN_HEIGHT)
+                .min(rest.height - DETAIL_MIN_HEIGHT);
+            let [events, detail] =
+                Layout::vertical([Constraint::Length(events_rows), Constraint::Min(0)]).areas(rest);
+            render_events(frame, app, &st, events);
+            render_detail(frame, app, &st, detail);
+        } else {
+            render_events(frame, app, &st, rest);
+        }
     }
 
     render_footer(frame, app, &st, footer);
@@ -472,6 +649,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         // Màn hình Cài đặt nhận mọi cú bấm.
         app.hits.clear();
         settings::render(frame, app, &st, area);
+    }
+    if app.popup.is_some() {
+        // Hộp Chi tiết sự kiện nhận mọi cú bấm.
+        app.hits.clear();
+        event_popup::render(frame, app, &st, area);
     }
 }
 
@@ -791,23 +973,57 @@ fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, da
     app.hits.push((cell, Action::Select(date)));
 }
 
+/// Khung "Sự kiện": danh sách chọn được. Khi vùng chọn ở đây, viền nổi bật và
+/// sự kiện đang chọn có màu nền. Danh sách cuộn để sự kiện đang chọn luôn hiện ra.
 fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     if area.height < 3 {
         return;
     }
+    let focused = app.focus == Focus::Events;
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
-        .border_style(st.border)
+        .border_style(if focused { st.special } else { st.border })
         .title(Span::styled(" Sự kiện ", st.title))
         .padding(Padding::new(1, 1, 1, 0));
     let inner = block.inner(area);
-    let lines = detail::event_lines(app, st, inner.width as usize);
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    frame.render_widget(block, area);
+    app.events_area = area;
+    let (mut lines, rows) = detail::event_lines(app, st, inner.width as usize);
+    app.event_cursor = app.event_cursor.min(rows.len().saturating_sub(1));
+
+    // Giữ sự kiện đang chọn trong vùng nhìn thấy.
+    let visible = inner.height as usize;
+    if let Some(&(first, count)) = rows.get(app.event_cursor) {
+        let scroll = app.event_scroll as usize;
+        if first < scroll {
+            app.event_scroll = first as u16;
+        } else if first + count > scroll + visible {
+            app.event_scroll = (first + count).saturating_sub(visible) as u16;
+        }
+        if focused {
+            for line in &mut lines[first..first + count] {
+                *line = std::mem::take(line).style(st.selected);
+            }
+        }
+    }
+    app.event_scroll = app
+        .event_scroll
+        .min(lines.len().saturating_sub(visible) as u16);
+    let scroll = app.event_scroll as usize;
+    for (index, &(first, count)) in rows.iter().enumerate() {
+        for k in first..first + count {
+            if k >= scroll && k < scroll + visible {
+                let r = Rect::new(inner.x, inner.y + (k - scroll) as u16, inner.width, 1);
+                app.hits.push((r, Action::OpenEvent(index)));
+            }
+        }
+    }
+    frame.render_widget(Paragraph::new(lines).scroll((app.event_scroll, 0)), inner);
 }
 
-/// Khung "Chi tiết ngày". `with_events`: thêm sự kiện vào cuối (khi màn hình hẹp).
-fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect, with_events: bool) {
+/// Khung "Chi tiết ngày", cuộn được.
+fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     if area.height < 3 {
         return;
     }
@@ -818,16 +1034,11 @@ fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect, with
         .title(Span::styled(" Chi tiết ngày ", st.title))
         .padding(Padding::new(1, 1, 1, 0));
     let inner = block.inner(area);
-    let width = inner.width as usize;
-    let mut lines = detail::almanac_lines(app, st, width);
-    if with_events {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled("Sự kiện", st.title));
-        lines.extend(detail::event_lines(app, st, width));
-    }
+    let lines = detail::almanac_lines(app, st, inner.width as usize);
     app.detail_lines = (lines.len() as u16)
         .saturating_sub(inner.height)
         .saturating_add(1);
+    app.detail_scroll = app.detail_scroll.min(app.detail_lines.saturating_sub(1));
     app.detail_area = area;
     frame.render_widget(
         Paragraph::new(lines)
@@ -1011,6 +1222,8 @@ mod tests {
         assert_eq!(app.settings, Some(Tab::About));
         press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
         assert_eq!(app.settings, Some(Tab::Keys));
+        draw(&mut app, 120, 40);
+        app.apply(Action::ScrollSettings(99));
         let screen = draw(&mut app, 120, 40);
         assert!(screen.contains("Shift+Tab") && screen.contains("tab Giới thiệu"));
 
@@ -1193,7 +1406,8 @@ mod tests {
     #[test]
     fn renders_side_by_side_and_clicks() {
         let mut app = app();
-        let screen = draw(&mut app, 120, 30);
+        // Đủ cao để khung Chi tiết ngày (dưới lưới) hiện hết.
+        let screen = draw(&mut app, 120, 60);
         assert!(screen.contains("╔ Lịch âm dương ═"));
         assert!(screen.contains("Tháng 12/2026"));
         assert!(screen.contains(" Hôm nay "));
@@ -1246,6 +1460,174 @@ mod tests {
         app.calendars = Calendars::load(list, None);
         app.config = config;
         app
+    }
+
+    /// App với một lịch có 3 sự kiện: hai sự kiện ngày 21/12/2026 (hôm nay
+    /// của test) và một sự kiện sắp tới. Sự kiện đầu có địa điểm, link và mô tả HTML.
+    fn app_with_events() -> App {
+        let dir = std::env::temp_dir().join(format!(
+            "lich-events-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("demo.ics");
+        std::fs::write(
+            &file,
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:20261221T090000\r\n\
+DTEND:20261221T103000\r\nSUMMARY:Họp nhóm\r\nLOCATION:Phòng 3\\, tầng 2\r\n\
+URL:https://meet.example/abc\r\nDESCRIPTION:Tài liệu: <a href=\"https://docs.example/x\">\r\n \
+bản nháp</a><br>Gọi lại sau.\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\n\
+DTSTART;VALUE=DATE:20261221\r\nSUMMARY:Ngày hội\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\n\
+UID:3\r\nDTSTART;VALUE=DATE:20261224\r\nSUMMARY:Đêm Giáng sinh\r\nEND:VEVENT\r\n\
+END:VCALENDAR\r\n",
+        )
+        .unwrap();
+        let mut config = Config::in_memory();
+        config
+            .add_user_calendar(&crate::config::UserCalendar {
+                name: "Demo".into(),
+                source: file.to_string_lossy().into(),
+                color: Some("#e5c07b".into()),
+                enabled: true,
+            })
+            .unwrap();
+        let mut app = app();
+        app.calendars = Calendars::load(crate::calendars::configured(&config), None);
+        app.config = config;
+        std::fs::remove_dir_all(&dir).unwrap();
+        app
+    }
+
+    #[test]
+    fn tab_moves_focus_to_the_event_list() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_events();
+        // Hai sự kiện trong ngày và một sự kiện sắp tới.
+        assert_eq!(app.event_count(), 3);
+        press(&mut app, KeyCode::Tab, none);
+        assert_eq!(app.focus, Focus::Events);
+        // Mũi tên lên xuống chọn sự kiện, không đổi ngày.
+        press(&mut app, KeyCode::Down, none);
+        press(&mut app, KeyCode::Down, none);
+        press(&mut app, KeyCode::Down, none);
+        assert_eq!(app.event_cursor, 2);
+        assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
+        press(&mut app, KeyCode::Left, none);
+        assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
+        // Enter mở Chi tiết sự kiện; Esc đóng hộp, rồi đưa vùng chọn về lưới, rồi thoát.
+        press(&mut app, KeyCode::Enter, none);
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains("Chi tiết sự kiện") && screen.contains("Đêm Giáng sinh"));
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.popup.is_none() && app.focus == Focus::Events);
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.focus == Focus::Grid && !app.quit);
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn changing_day_resets_the_event_cursor() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_events();
+        press(&mut app, KeyCode::Tab, none);
+        press(&mut app, KeyCode::Down, none);
+        assert_eq!(app.event_cursor, 1);
+        // Ngày 22/12 chỉ có sự kiện sắp tới.
+        app.apply(Action::Days(1));
+        assert_eq!(app.event_cursor, 0);
+        // Một ngày không có sự kiện nào: vùng chọn về lưới, và Tab không làm gì.
+        app.apply(Action::Years(1));
+        assert_eq!(app.focus, Focus::Grid);
+        press(&mut app, KeyCode::Tab, none);
+        assert_eq!(app.focus, Focus::Grid);
+    }
+
+    #[test]
+    fn mouse_opens_events_and_returns_to_the_grid() {
+        let mut app = app_with_events();
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains("Họp nhóm") && screen.contains("Ngày hội"));
+        click(&mut app, Action::OpenEvent(1));
+        assert!(app.popup.is_some() && app.focus == Focus::Events);
+        assert_eq!(app.event_cursor, 1);
+        // Bấm bên ngoài hộp thì đóng hộp.
+        draw(&mut app, 120, 40);
+        click_at(&mut app, 0, 0);
+        assert!(app.popup.is_none());
+        // Bấm vào một ô ngày: vùng chọn về lưới.
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::Select(SolarDate::new(2026, 12, 24)));
+        assert_eq!(app.focus, Focus::Grid);
+        assert_eq!(app.selected, SolarDate::new(2026, 12, 24));
+    }
+
+    #[test]
+    fn event_popup_fields_links_and_copy() {
+        let mut app = app_with_events();
+        // Sự kiện cả ngày "Ngày hội" đứng đầu; "Họp nhóm" là sự kiện thứ hai.
+        app.apply(Action::OpenEvent(1));
+        let screen = draw(&mut app, 120, 40);
+        for text in [
+            "Họp nhóm",
+            "Demo",
+            "Thứ Hai, 21/12/2026 · 09:00–10:30",
+            "hôm nay",
+            "13/11 năm Bính Ngọ",
+            "Phòng 3, tầng 2",
+            "https://meet.example/abc [1]",
+            "bản nháp (https://docs.example/x) [2]",
+            "Gọi lại sau.",
+            "1-9 Mở link",
+            "y Copy tất cả",
+            "⧉",
+        ] {
+            assert!(screen.contains(text), "{text}\n{screen}");
+        }
+
+        // Phím 2 mở link thứ hai; bấm vào link thứ nhất.
+        press(&mut app, KeyCode::Char('2'), KeyModifiers::NONE);
+        assert_eq!(app.last_opened.as_deref(), Some("https://docs.example/x"));
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::OpenLink(0));
+        assert_eq!(app.last_opened.as_deref(), Some("https://meet.example/abc"));
+        // Phím 9: không có link thứ 9.
+        assert_eq!(
+            app.key_action(key(KeyCode::Char('9'), KeyModifiers::NONE)),
+            None
+        );
+
+        // Nút copy của tên sự kiện, rồi copy tất cả.
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::CopyField(0));
+        assert_eq!(app.last_copy.as_deref(), Some("Họp nhóm"));
+        assert!(draw(&mut app, 120, 40).contains("Đã copy tên sự kiện"));
+        press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
+        let all = app.last_copy.clone().unwrap();
+        assert!(all.starts_with("Họp nhóm\nLịch: Demo\nThời gian: Thứ Hai, 21/12/2026"));
+        assert!(all.contains("Địa điểm: Phòng 3, tầng 2"));
+        assert!(all.contains("Mô tả:\nTài liệu: bản nháp (https://docs.example/x)\nGọi lại sau."));
+        assert!(!all.contains("hôm nay"));
+    }
+
+    #[test]
+    fn event_panel_position_follows_the_width() {
+        let mut app = app_with_events();
+        // Rộng: Sự kiện ở bên phải, cùng hàng với tiêu đề của lưới.
+        let screen = draw(&mut app, 120, 40);
+        let top = screen.lines().nth(1).unwrap();
+        assert!(top.contains("Lịch âm dương") && top.contains("Sự kiện"));
+        let detail = screen
+            .lines()
+            .position(|l| l.contains("Chi tiết ngày"))
+            .unwrap();
+        assert!(detail > 20);
+        // Hẹp: lưới, rồi Sự kiện, rồi Chi tiết ngày.
+        let screen = draw(&mut app, 70, 45);
+        let row = |name: &str| screen.lines().position(|l| l.contains(name)).unwrap();
+        assert!(row("Lịch âm dương") < row("╔ Sự kiện"));
+        assert!(row("╔ Sự kiện") < row("╔ Chi tiết ngày"));
     }
 
     fn type_text(app: &mut App, text: &str) {
