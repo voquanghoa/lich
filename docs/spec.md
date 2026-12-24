@@ -130,8 +130,8 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 ### Bố cục
 
-- Khi terminal rộng ít nhất 100 cột, khung lịch tháng và khung "Sự kiện" ở bên trái, khung "Chi tiết ngày" ở bên phải.
-- Khi terminal hẹp hơn, khung Chi tiết ngày đặt dưới khung lịch tháng, có cả sự kiện, và cuộn được.
+- Khi terminal rộng ít nhất 100 cột, khung lịch tháng và khung "Chi tiết ngày" ở bên trái, khung "Sự kiện" ở bên phải. Khung Chi tiết ngày nằm dưới lưới và cuộn được. Khi terminal thấp quá, app bỏ khung này, và lưới kéo dài tới đáy.
+- Khi terminal hẹp hơn: lưới, rồi khung Sự kiện, rồi khung Chi tiết ngày. Khung Sự kiện cao vừa đủ cho các sự kiện, nhưng không quá 1/3 phần dưới lưới. Khung Chi tiết ngày cuộn được.
 - Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
 - Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết ngày".
 - Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
@@ -164,12 +164,37 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
   - `Tuổi trăng 10,3 ngày · trăng tròn sau 4 ngày`
 - Giờ tốt (giờ hoàng đạo), kèm chữ Hán theo tùy chọn "Hiện chữ Hán" và khung giờ, ví dụ `Tý 子 23–01`. Một giờ không bị ngắt dòng.
 - Việc nên làm và việc kiêng.
-- Mọi sự kiện của ngày, kèm giờ và tên lịch.
+- Nếu ngày được chọn khác hôm nay, khung hiện số ngày từ hôm nay đến ngày được chọn.
+
+### Khung Sự kiện
+
+- Mọi sự kiện của ngày được chọn, kèm giờ và tên lịch.
 - Sự kiện sắp tới:
   - Sự kiện của mọi lịch đang bật sau ngày được chọn.
   - Nhiều nhất 5 sự kiện, trong vòng 3 tháng.
   - Mỗi sự kiện hiện số ngày còn lại.
-- Nếu ngày được chọn khác hôm nay, khung hiện số ngày từ hôm nay đến ngày được chọn.
+- Danh sách chọn được. Mọi sự kiện (trong ngày và sắp tới) đều chọn được.
+- Vùng chọn:
+  - `Tab` chuyển vùng chọn giữa lưới và danh sách. Khi ngày được chọn không có sự kiện nào, `Tab` không làm gì.
+  - Khi vùng chọn ở danh sách: viền khung Sự kiện nổi bật, và sự kiện đang chọn có màu nền. `↑` `↓` chọn sự kiện. `Enter` mở Chi tiết sự kiện. `Tab` hoặc `Esc` đưa vùng chọn về lưới.
+  - Khi ngày được chọn đổi, app chọn sự kiện đầu tiên. Nếu ngày mới không có sự kiện nào, vùng chọn về lưới.
+- Chuột: click vào một sự kiện thì mở Chi tiết sự kiện ngay. Click vào một ô ngày thì vùng chọn về lưới. Con lăn trên khung Sự kiện chọn sự kiện trước hoặc sau.
+
+### Hộp Chi tiết sự kiện
+
+- Nội dung, mỗi trường có nhãn:
+  - Tên sự kiện, với chấm màu của lịch.
+  - Lịch.
+  - Thời gian: "Thứ Hai, 21/12/2026 · 09:00–10:30", "… · cả ngày", hoặc khoảng ngày giờ cho sự kiện nhiều ngày. Sau đó là khoảng cách từ hôm nay: "còn N ngày", "hôm nay", "đang diễn ra" hoặc "N ngày trước".
+  - Âm lịch của ngày bắt đầu.
+  - Địa điểm, Link (trường `URL` của ICS) và Mô tả, nếu có.
+- Mô tả có HTML: app bỏ tag, đổi `<br>`, `<p>` và `<li>` thành xuống dòng, giải mã `&amp;` và các ký tự khác. Với `<a href>`, app giữ chữ của link và thêm link trong ngoặc, khi chữ khác link.
+- Địa điểm hiện như chữ thường, có số `[n]` màu nhạt ở sau. Click vào chữ địa điểm hoặc bấm `n` thì mở `https://www.google.com/maps/search/<từ khoá>`, với từ khóa được mã hóa cho URL. Nếu địa điểm đã chứa link, app không thêm link bản đồ.
+- Link `http://` và `https://` trong địa điểm, trường Link và mô tả được tô màu và gạch chân, và có số `[n]`. Click vào link hoặc bấm `1`–`9` thì mở link bằng trình duyệt mặc định (`open`, `xdg-open`, `rundll32`). App không mở link có scheme khác, ví dụ `file://`.
+- `y` hoặc mục "y Copy" của footer copy mọi trường, mỗi trường một dòng "Nhãn: nội dung". Không có nút copy cho từng trường. App copy bằng OSC 52, rồi gọi thêm `pbcopy`, `clip`, `wl-copy`, `xclip` hoặc `xsel`. Sau đó app hiện "Đã copy" trong 2 giây.
+- Footer: `↑↓ Cuộn   1-n Mở link   y Copy   Esc Đóng`, với `n` là số link (nhiều nhất 9). Với một link, mục này là `1 Mở link`. Mục này chỉ hiện khi sự kiện có link.
+- Kích thước: rộng khoảng 80% terminal, không quá 80 cột. Chiều cao bằng khoảng 130% chiều cao của nội dung, không quá 90% terminal. Nội dung dài hơn thì cuộn.
+- `Esc`, `q`, nút `[x]` hoặc click bên ngoài đóng hộp. Vùng chọn ở lại danh sách.
 
 ### Phím
 
@@ -184,7 +209,9 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 | `c` | Cài đặt, tab Lịch |
 | `t`, `T` | Cài đặt, tab Theme |
 | `i` | Cài đặt, tab Giới thiệu |
-| `q`, `Esc` | Thoát, hoặc đóng màn hình Cài đặt |
+| `Tab` | Chuyển vùng chọn giữa lưới và danh sách sự kiện |
+| `Enter` | Mở Chi tiết sự kiện (khi vùng chọn ở danh sách) |
+| `q`, `Esc` | Thoát, hoặc đóng màn hình Cài đặt hoặc hộp Chi tiết sự kiện. `Esc` khi vùng chọn ở danh sách đưa vùng chọn về lưới. |
 
 - `←` `→` `↑` `↓` đi theo lịch thật. Khi ngày mới ở tháng khác, lưới chuyển sang tháng đó.
 - `Shift+mũi tên` giữ ngày trong tháng. Nếu ngày đó không có trong tháng mới, app chọn ngày cuối tháng. Ví dụ: 31/01 → 28 hoặc 29/02, và 29/02/2024 → 28/02/2025.
@@ -194,8 +221,10 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Click vào nút để điều hướng.
 - Click vào ô ngày để chọn ngày đó.
-- Cuộn lên hoặc xuống để đổi tháng.
-- Màn hình Cài đặt hỗ trợ chuột.
+- Cuộn lên hoặc xuống để đổi tháng. Trên khung Chi tiết ngày, con lăn cuộn khung đó. Trên khung Sự kiện, con lăn chọn sự kiện.
+- Click vào một sự kiện để mở Chi tiết sự kiện.
+- Khi con trỏ chuột nằm trên một sự kiện, các dòng của sự kiện đó hiện đảo màu, như ô ngày dưới con trỏ. Sự kiện đang chọn (khi khung Sự kiện có vùng chọn) giữ màu chọn.
+- Màn hình Cài đặt và hộp Chi tiết sự kiện hỗ trợ chuột.
 
 ### Màn hình Cài đặt
 

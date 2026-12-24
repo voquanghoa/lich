@@ -279,27 +279,38 @@ fn event_line(
     wrap(spans, width, 2)
 }
 
+/// Các sự kiện chọn được: sự kiện của ngày được chọn, rồi các sự kiện sắp tới
+/// (nhiều nhất 5, trong vòng 3 tháng).
+pub(super) fn event_entries(app: &App) -> (Vec<Entry<'_>>, Vec<Entry<'_>>) {
+    let date = app.selected;
+    let until = crate::nav::add_months(date, 3);
+    (
+        app.calendars.on(date),
+        app.calendars.upcoming(date, until, 5),
+    )
+}
+
 /// Khung "Sự kiện": sự kiện của ngày được chọn và các sự kiện sắp tới.
-pub(super) fn event_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'static>> {
+/// Trả về các dòng, và với mỗi sự kiện (theo thứ tự của `event_entries`) dòng
+/// đầu tiên và số dòng của nó.
+pub(super) fn event_lines(
+    app: &App,
+    st: &Styles,
+    width: usize,
+) -> (Vec<Line<'static>>, Vec<(usize, usize)>) {
     let date = app.selected;
     let mut out = Vec::new();
-    let today = app.calendars.on(date);
+    let mut spans = Vec::new();
+    let (today, next) = event_entries(app);
     if today.is_empty() {
         out.push(Line::styled("Không có sự kiện trong ngày.", st.hint));
     }
     for entry in &today {
         let when = event_time(date, entry.event);
-        out.extend(event_line(
-            app,
-            st,
-            entry,
-            when,
-            entry.calendar.name.clone(),
-            width,
-        ));
+        let lines = event_line(app, st, entry, when, entry.calendar.name.clone(), width);
+        spans.push((out.len(), lines.len()));
+        out.extend(lines);
     }
-    let until = crate::nav::add_months(date, 3);
-    let next = app.calendars.upcoming(date, until, 5);
     if !next.is_empty() {
         out.push(Line::raw(""));
         out.push(Line::styled(
@@ -315,19 +326,14 @@ pub(super) fn event_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'sta
             );
             let days = start.jd() - date.jd();
             let when = format!("{:02}/{:02}", start.day, start.month);
-            out.extend(event_line(
-                app,
-                st,
-                entry,
-                when,
-                format!("còn {days} ngày"),
-                width,
-            ));
+            let lines = event_line(app, st, entry, when, format!("còn {days} ngày"), width);
+            spans.push((out.len(), lines.len()));
+            out.extend(lines);
         }
     }
     if app.calendars.list.iter().all(|c| !c.enabled) {
         out.push(Line::raw(""));
         out.push(Line::styled("Mọi lịch đang tắt. Bấm c để bật.", st.hint));
     }
-    out
+    (out, spans)
 }
