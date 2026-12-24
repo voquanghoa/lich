@@ -484,22 +484,6 @@ pub(super) fn about_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'sta
     for (label, value) in rows {
         lines.extend(detail::labelled(st, label, value, width));
     }
-    // App chỉ đọc config.toml khi khởi động, và ghi lại cả file khi lưu một
-    // thay đổi: sửa file trong lúc app đang mở thì có thể mất phần đã sửa.
-    if app.config.path().is_some() {
-        lines.push(Line::raw(""));
-        lines.extend(detail::wrap(
-            vec![Span::styled(
-                "Lưu ý: app chỉ đọc file cấu hình khi khởi động, và ghi lại cả file mỗi khi \
-                 bạn đổi một cài đặt trong app. Để sửa file bằng tay (ví dụ mục \
-                 [[calendars]]), hãy thoát lich, sửa file, rồi mở lại lich."
-                    .to_string(),
-                st.sunday,
-            )],
-            width,
-            0,
-        ));
-    }
     lines.push(Line::raw(""));
     lines.push(Line::styled("Ghi công", st.subtitle));
     for credit in [
@@ -521,5 +505,19 @@ pub(super) fn about_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'sta
         width,
         0,
     ));
+    // App chỉ đọc config.toml khi khởi động, và ghi lại cả file khi lưu một
+    // thay đổi: sửa file trong lúc app đang mở thì có thể mất phần đã sửa.
+    if app.config.path().is_some() {
+        lines.extend(detail::wrap(
+            vec![Span::styled(
+                "Sửa file cấu hình bằng tay khi lich đã thoát, rồi mở lại: app chỉ đọc \
+                 file khi khởi động và ghi đè file khi lưu cài đặt."
+                    .to_string(),
+                st.hint,
+            )],
+            width,
+            0,
+        ));
+    }
     lines
 }
