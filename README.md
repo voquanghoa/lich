@@ -67,7 +67,7 @@ App đọc ngày lễ và sự kiện từ lịch ICS. Trong chế độ tương
 
 ## File cấu hình
 
-App lưu cài đặt và lịch người dùng trong `config.toml`. Tab Giới thiệu hiện đường dẫn của file này. App chỉ đọc file khi khởi động, và ghi lại cả file mỗi khi bạn đổi một cài đặt trong app. Để sửa file bằng tay, hãy thoát `lich`, sửa file, rồi mở lại `lich`.
+App lưu cài đặt và lịch người dùng trong `config.toml`. Tab Giới thiệu hiện đường dẫn của file này. Bạn có thể sửa file bằng tay, kể cả khi `lich` đang mở: app đọc lại file ngay trước mỗi lần lưu, nên nó giữ những gì bạn đã sửa. App chỉ áp dụng các thay đổi bằng tay khi khởi động, vì vậy hãy mở lại `lich` sau khi sửa.
 
 ## Giấy phép
 

@@ -505,13 +505,12 @@ pub(super) fn about_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'sta
         width,
         0,
     ));
-    // App chỉ đọc config.toml khi khởi động, và ghi lại cả file khi lưu một
-    // thay đổi: sửa file trong lúc app đang mở thì có thể mất phần đã sửa.
+    // App giữ những gì người dùng sửa bằng tay trong file, nhưng chỉ áp dụng
+    // chúng khi khởi động.
     if app.config.path().is_some() {
         lines.extend(detail::wrap(
             vec![Span::styled(
-                "Sửa file cấu hình bằng tay khi lich đã thoát, rồi mở lại: app chỉ đọc \
-                 file khi khởi động và ghi đè file khi lưu cài đặt."
+                "Sau khi sửa file cấu hình bằng tay, hãy mở lại lich để áp dụng thay đổi."
                     .to_string(),
                 st.hint,
             )],

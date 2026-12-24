@@ -22,6 +22,10 @@
   - Linux và macOS: `$XDG_CONFIG_HOME/lich/`, rồi `~/.config/lich/`.
   - Windows: `%APPDATA%\lich\`.
 - App sửa `config.toml` bằng `toml_edit`. Như vậy, app giữ comment và thứ tự khi người dùng sửa file bằng tay.
+- App đọc lại `config.toml` ngay trước mỗi lần đổi một giá trị, rồi mới ghi file. Như vậy, app giữ những gì người dùng sửa bằng tay trong lúc app đang mở.
+  - Nếu file không đọc được (ví dụ TOML sai), app không ghi đè file. Khi file đọc được lại, app ghi được tiếp.
+  - Nếu file đã bị xóa, app tạo lại file từ nội dung đang có.
+  - App chỉ áp dụng các thay đổi bằng tay (theme, tùy chọn, lịch) khi khởi động.
 - Thư mục cache của hệ điều hành:
   - Linux: `~/.cache/lich/`
   - macOS: `~/Library/Caches/lich/`
@@ -238,7 +242,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Tên app, phiên bản, mô tả, tác giả, giấy phép MIT và link repo.
 - Đường dẫn của `config.toml` và thư mục cache.
-- Một lưu ý về hạn chế của file cấu hình: app chỉ đọc `config.toml` khi khởi động, và ghi lại cả file mỗi khi người dùng đổi một cài đặt trong app. Để sửa file bằng tay, người dùng thoát app, sửa file, rồi mở lại app.
+- Dòng cuối là một lưu ý, màu nhạt: sau khi sửa file cấu hình bằng tay, người dùng mở lại app để áp dụng thay đổi.
 - Ghi công: thuật toán âm lịch của Hồ Ngọc Đức và ý tưởng từ lich.day.
 - Một dòng ghi rằng file `THIRD-PARTY-LICENSES` đi kèm bản phát hành.
 - Tab không truy cập mạng: nó không kiểm tra phiên bản mới.
