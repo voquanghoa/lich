@@ -1163,13 +1163,13 @@ mod tests {
         app.apply(Action::OpenSettings(Tab::About));
         let screen = draw(&mut app, 120, 40);
         assert!(screen.contains(&shown), "{screen}");
-        assert!(screen.contains("khi lich đã thoát, rồi mở lại"), "{screen}");
+        assert!(screen.contains("hãy mở lại lich để áp dụng"), "{screen}");
         // Lưu ý này là dòng cuối, ngay sau dòng về giấy phép.
         let rows: Vec<&str> = screen.lines().collect();
         let license = rows.iter().position(|l| l.contains("THIRD-PARTY")).unwrap();
         let note = rows
             .iter()
-            .position(|l| l.contains("Sửa file cấu hình"))
+            .position(|l| l.contains("Sau khi sửa file cấu hình"))
             .unwrap();
         assert!(note > license && note <= license + 2, "{screen}");
         // Tab Lịch không hiện file cấu hình.

@@ -159,6 +159,7 @@ impl Config {
 
     /// Bật hoặc tắt lịch có sẵn `id` (danh sách `disabled_builtin`).
     pub fn set_builtin_enabled(&mut self, id: &str, enabled: bool) -> io::Result<()> {
+        self.refresh();
         let mut ids = self.disabled_builtin();
         ids.retain(|x| x != id);
         if !enabled {
@@ -181,6 +182,7 @@ impl Config {
 
     /// Thêm một lịch người dùng vào cuối `[[calendars]]`.
     pub fn add_user_calendar(&mut self, cal: &UserCalendar) -> io::Result<()> {
+        self.refresh();
         let mut table = Table::new();
         table["name"] = value(cal.name.as_str());
         table["source"] = value(cal.source.as_str());
@@ -201,6 +203,7 @@ impl Config {
 
     /// Bật hoặc tắt lịch người dùng có nguồn `source`.
     pub fn set_user_enabled(&mut self, source: &str, enabled: bool) -> io::Result<()> {
+        self.refresh();
         if let Some(tables) = self.user_tables() {
             for table in tables.iter_mut() {
                 if table.get("source").and_then(|v| v.as_str()) == Some(source) {
@@ -213,6 +216,7 @@ impl Config {
 
     /// Xóa lịch người dùng có nguồn `source`.
     pub fn remove_user_calendar(&mut self, source: &str) -> io::Result<()> {
+        self.refresh();
         if let Some(tables) = self.user_tables() {
             tables.retain(|t| t.get("source").and_then(|v| v.as_str()) != Some(source));
             if tables.is_empty() {
@@ -236,24 +240,50 @@ impl Config {
     }
 
     pub fn set_week_starts_sunday(&mut self, sunday: bool) -> io::Result<()> {
+        self.refresh();
         self.doc["week_start"] = value(if sunday { "sunday" } else { "monday" });
         self.save()
     }
 
     pub fn set_show_cjk(&mut self, show: bool) -> io::Result<()> {
+        self.refresh();
         self.doc["show_cjk"] = value(show);
         self.save()
     }
 
     pub fn set_auto_update(&mut self, on: bool) -> io::Result<()> {
+        self.refresh();
         self.doc["auto_update"] = value(on);
         self.save()
     }
 
     /// Lưu theme vào file.
     pub fn set_theme(&mut self, id: &str) -> io::Result<()> {
+        self.refresh();
         self.doc["theme"] = value(id);
         self.save()
+    }
+
+    /// Đọc lại file ngay trước khi đổi một giá trị, để giữ những gì người dùng
+    /// đã sửa bằng tay trong lúc app đang mở.
+    /// - File đọc được: app dùng nội dung mới của file.
+    /// - File có nhưng không đọc được: app không ghi đè file đó.
+    /// - File không còn: app giữ nội dung đang có và tạo lại file khi lưu.
+    fn refresh(&mut self) {
+        let Some(path) = self.path.as_ref() else {
+            return;
+        };
+        match std::fs::read_to_string(path) {
+            Ok(text) => match text.parse::<DocumentMut>() {
+                Ok(doc) => {
+                    self.doc = doc;
+                    self.writable = true;
+                }
+                Err(_) => self.writable = false,
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => self.writable = true,
+            Err(_) => self.writable = false,
+        }
     }
 
     fn save(&self) -> io::Result<()> {
@@ -285,6 +315,41 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_hand_edits_made_while_the_app_runs() {
+        let dir = std::env::temp_dir().join(format!("lich-refresh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, "theme = \"nord\"\n").unwrap();
+        let mut config = Config::at(file.clone(), "theme = \"nord\"\n");
+
+        // Người dùng thêm một lịch bằng tay; app đổi theme sau đó.
+        let hand = "# lịch của tôi\ntheme = \"nord\"\n\n[[calendars]]\nname = \"Tay\"\nsource = \"/tmp/tay.ics\"\n";
+        std::fs::write(&file, hand).unwrap();
+        config.set_theme("acid").unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("# lịch của tôi") && text.contains("theme = \"acid\""));
+        assert_eq!(config.user_calendars()[0].name, "Tay");
+
+        // File hỏng: app không ghi đè, và báo lỗi.
+        std::fs::write(&file, "theme = [").unwrap();
+        assert!(config.set_show_cjk(false).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theme = [");
+
+        // File được sửa lại: app ghi được tiếp.
+        std::fs::write(&file, "theme = \"dark\"\n").unwrap();
+        config.set_show_cjk(false).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("theme = \"dark\"") && text.contains("show_cjk = false"));
+
+        // File bị xóa: app tạo lại file từ nội dung đang có.
+        std::fs::remove_file(&file).unwrap();
+        config.set_auto_update(false).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("theme = \"dark\"") && text.contains("auto_update = false"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn edits_calendars() {
