@@ -89,6 +89,12 @@ impl Config {
         Self::empty(None)
     }
 
+    /// Config trống gắn với file `path`; chỉ để test.
+    #[cfg(test)]
+    pub(crate) fn empty_at(path: PathBuf) -> Self {
+        Self::empty(Some(path))
+    }
+
     fn empty(path: Option<PathBuf>) -> Self {
         Config {
             path,

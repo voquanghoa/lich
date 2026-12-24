@@ -52,8 +52,8 @@ Trong chế độ tương tác:
 | `Shift+↑` `Shift+↓` | Tháng trước, tháng sau |
 | `Shift+←` `Shift+→` | Năm trước, năm sau |
 | `.` hoặc `Home` | Hôm nay |
-| `c` | Cài đặt, tab Lịch: cấu hình lịch ICS |
 | `o` | Cài đặt, tab Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
+| `c` | Cài đặt, tab Lịch: cấu hình lịch ICS |
 | `t` | Cài đặt, tab Theme |
 | `i` | Cài đặt, tab Giới thiệu |
 | `Tab` / `Shift+Tab` | Tab sau / tab trước (trong Cài đặt) |

@@ -125,7 +125,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
 - Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết".
 - Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
-- Hàng cuối màn hình có các nút `c Lịch`, `o Tùy chọn`, `t Theme` và `q Thoát`. Ba nút đầu mở màn hình Cài đặt ở tab tương ứng.
+- Hàng cuối màn hình có các nút `o Tùy chọn`, `c Lịch`, `t Theme` và `q Thoát`. Ba nút đầu mở màn hình Cài đặt ở tab tương ứng.
 
 ### Lưới tháng
 
@@ -167,8 +167,8 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 | `Shift+↑` `Shift+↓` | Tháng trước / tháng sau |
 | `Shift+←` `Shift+→` | Năm trước / năm sau |
 | `Home`, `.` | Về hôm nay |
-| `c` | Cài đặt, tab Lịch |
 | `o` | Cài đặt, tab Tùy chọn |
+| `c` | Cài đặt, tab Lịch |
 | `t`, `T` | Cài đặt, tab Theme |
 | `i` | Cài đặt, tab Giới thiệu |
 | `q`, `Esc` | Thoát, hoặc đóng màn hình Cài đặt |
@@ -186,16 +186,16 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 ### Màn hình Cài đặt
 
-- Màn hình có 5 tab: `Lịch · Tùy chọn · Theme · Phím tắt · Giới thiệu`.
+- Màn hình có 5 tab: `Tùy chọn · Lịch · Theme · Phím tắt · Giới thiệu`.
 - Viền trên có tiêu đề ` Cài đặt ` ở bên trái và nút `[x]` ở bên phải. Hàng đầu bên trong là hàng tab; tab đang hiện có màu nổi bật. Một đường kẻ ngăn hàng tab với nội dung của tab.
 - Đáy màn hình có một footer hướng dẫn, ngăn với nội dung bằng một đường kẻ:
   - Footer hiện các phím riêng của tab đang hiện, rồi `Tab Chuyển tab` và `Esc Đóng`. Ví dụ: tab Lịch có `Space Bật/tắt`, `a Thêm`, `d Xóa`, `r Cập nhật` và `R Cập nhật tất cả`; tab Tùy chọn có `Space Đổi`; tab Theme có `↑↓ Thay đổi`.
   - Form thêm lịch có footer riêng: `Enter Lưu`, `Tab Trường sau`, `Esc Đóng form`. Câu hỏi xác nhận xóa có `y Xóa` và `Esc Hủy`.
   - Footer xuống dòng khi thiếu chỗ. Click vào một mục của footer có cùng tác dụng như phím đó.
 - Mọi tab dùng cùng một kích thước: khoảng 80% terminal, không lớn hơn 90×30. Nội dung dài hơn khung thì cuộn.
-- Phím tắt trên màn hình chính: `c` (Lịch), `o` (Tùy chọn), `t` (Theme), `i` (Giới thiệu). Tab Phím tắt không có phím tắt.
+- Phím tắt trên màn hình chính: `o` (Tùy chọn), `c` (Lịch), `t` (Theme), `i` (Giới thiệu). Tab Phím tắt không có phím tắt.
 - Trong màn hình Cài đặt:
-  - `c` `o` `t` `i` nhảy đến tab tương ứng. Phím của tab đang hiện không làm gì.
+  - `o` `c` `t` `i` nhảy đến tab tương ứng. Phím của tab đang hiện không làm gì.
   - `Tab` / `Shift+Tab` chuyển sang tab sau / tab trước, quay vòng. Click vào tên tab cũng chuyển tab.
   - Khi form thêm lịch hoặc câu hỏi xác nhận xóa đang mở, mọi phím thuộc về form hoặc câu hỏi đó.
 - `Esc`, `q` hoặc nút `[x]` đóng màn hình. Khi form thêm lịch đang mở, `Esc` chỉ đóng form. Bấm chuột bên ngoài khung thì đóng hẳn màn hình.
@@ -216,6 +216,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 ### Tab Lịch (`c`)
 
+- Dòng đầu hiện đường dẫn của `config.toml`. Người dùng có thể sửa mục `[[calendars]]` của file này bằng editor, khi `lich` đang đóng: app ghi lại cả file khi lưu một thay đổi.
 - Tab có hai phần: "Có sẵn" và "Của bạn".
 - Mỗi dòng có `[✓]` (lịch đang bật) hoặc `[ ]`, tên lịch, thời điểm cập nhật cuối và tên host.
 - `Space` hoặc click bật hoặc tắt lịch.
@@ -238,7 +239,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Tên app, phiên bản, mô tả, tác giả, giấy phép MIT và link repo.
 - Đường dẫn của `config.toml` và thư mục cache.
-- Ghi công: thuật toán âm lịch của Hồ Ngọc Đức, ý tưởng từ lich.day, theme từ vtop2.
+- Ghi công: thuật toán âm lịch của Hồ Ngọc Đức và ý tưởng từ lich.day.
 - Một dòng ghi rằng file `THIRD-PARTY-LICENSES` đi kèm bản phát hành.
 - Tab không truy cập mạng: nó không kiểm tra phiên bản mới.
 

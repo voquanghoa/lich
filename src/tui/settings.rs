@@ -1,4 +1,4 @@
-//! Màn hình Cài đặt: các tab Lịch, Tùy chọn, Theme, Phím tắt và Giới thiệu.
+//! Màn hình Cài đặt: các tab Tùy chọn, Lịch, Theme, Phím tắt và Giới thiệu.
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -19,8 +19,8 @@ const HEADER_ROWS: u16 = 3;
 /// Một tab của màn hình Cài đặt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
-    Calendars,
     Options,
+    Calendars,
     Theme,
     Keys,
     About,
@@ -28,8 +28,8 @@ pub enum Tab {
 
 impl Tab {
     pub const ALL: [Tab; 5] = [
-        Tab::Calendars,
         Tab::Options,
+        Tab::Calendars,
         Tab::Theme,
         Tab::Keys,
         Tab::About,
@@ -408,8 +408,8 @@ const KEYS: [(&str, &[(&str, &str)]); 3] = [
     (
         "Mở Cài đặt",
         &[
-            ("c", "tab Lịch"),
             ("o", "tab Tùy chọn"),
+            ("c", "tab Lịch"),
             ("t", "tab Theme"),
             ("i", "tab Giới thiệu"),
         ],
@@ -419,7 +419,7 @@ const KEYS: [(&str, &[(&str, &str)]); 3] = [
         &[
             ("Tab", "tab sau"),
             ("Shift+Tab", "tab trước"),
-            ("c o t i", "đến tab tương ứng"),
+            ("o c t i", "đến tab tương ứng"),
             ("↑ ↓", "di chuyển trong tab"),
             ("q, Esc", "đóng Cài đặt"),
         ],
@@ -448,11 +448,22 @@ fn key_lines(st: &Styles, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
+/// Đường dẫn để hiện ra: thư mục home được viết là `~`.
+pub(super) fn display_path(path: &std::path::Path) -> String {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|h| !h.is_empty())
+        .map(std::path::PathBuf::from);
+    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) => std::path::Path::new("~").join(rest).display().to_string(),
+        None => path.display().to_string(),
+    }
+}
+
 /// Nội dung của tab Giới thiệu.
 pub(super) fn about_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'static>> {
     let text = |s: &str| vec![Span::styled(s.to_string(), st.text)];
     let path = |p: Option<&std::path::Path>| match p {
-        Some(p) => vec![Span::styled(p.display().to_string(), st.text)],
+        Some(p) => vec![Span::styled(display_path(p), st.text)],
         None => vec![Span::styled("không có".to_string(), st.hint)],
     };
     let mut lines = vec![
@@ -467,7 +478,7 @@ pub(super) fn about_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'sta
         ("Tác giả", text("Võ Quang Hoà")),
         ("Giấy phép", text(env!("CARGO_PKG_LICENSE"))),
         ("Mã nguồn", text(env!("CARGO_PKG_REPOSITORY"))),
-        ("Config", path(app.config.path())),
+        ("Cấu hình", path(app.config.path())),
         ("Cache", path(app.cache.as_deref())),
     ];
     for (label, value) in rows {
@@ -478,7 +489,6 @@ pub(super) fn about_lines(app: &App, st: &Styles, width: usize) -> Vec<Line<'sta
     for credit in [
         "Thuật toán âm lịch của Hồ Ngọc Đức.",
         "Ý tưởng từ lich.day.",
-        "Theme từ vtop2; một số theme gốc từ vtop.",
     ] {
         lines.extend(detail::wrap(
             vec![Span::styled(format!("• {credit}"), st.text)],

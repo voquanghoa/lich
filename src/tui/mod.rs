@@ -506,8 +506,8 @@ fn render_button_row(
 /// Hàng nút ở cuối màn hình: ba tab của Cài đặt và thoát.
 fn render_footer(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let items = [
-        (" c Lịch ", Action::OpenSettings(Tab::Calendars)),
         (" o Tùy chọn ", Action::OpenSettings(Tab::Options)),
+        (" c Lịch ", Action::OpenSettings(Tab::Calendars)),
         (" t Theme ", Action::OpenSettings(Tab::Theme)),
         (" q Thoát ", Action::Quit),
     ]
@@ -1004,9 +1004,9 @@ mod tests {
         assert_eq!(app.settings, Some(Tab::Options));
         press(&mut app, KeyCode::Char('i'), none);
         assert_eq!(app.settings, Some(Tab::About));
-        // Tab và Shift+Tab chuyển tab, quay vòng.
+        // Tab và Shift+Tab chuyển tab, quay vòng. Tab đầu tiên là Tùy chọn.
         press(&mut app, KeyCode::Tab, none);
-        assert_eq!(app.settings, Some(Tab::Calendars));
+        assert_eq!(app.settings, Some(Tab::Options));
         press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
         assert_eq!(app.settings, Some(Tab::About));
         press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
@@ -1069,7 +1069,11 @@ mod tests {
         let screen = draw(&mut app, 120, 40);
         assert!(screen.contains(&format!("lich {}", env!("CARGO_PKG_VERSION"))));
         assert!(screen.contains("MIT") && screen.contains("Hồ Ngọc Đức"));
-        assert!(screen.contains("Config") && screen.contains("không có"));
+        assert!(screen.contains("Cấu hình") && screen.contains("không có"));
+        assert!(!screen.contains("vtop"));
+        // Tab đầu tiên là Tùy chọn, rồi đến Lịch.
+        let tabs = screen.lines().find(|l| l.contains("Giới thiệu")).unwrap();
+        assert!(tabs.find("Tùy chọn").unwrap() < tabs.find("Lịch").unwrap());
         // Màn hình nhỏ: nội dung cuộn được.
         draw(&mut app, MIN_WIDTH, MIN_HEIGHT);
         assert!(app.text_max > 0);
@@ -1140,7 +1144,32 @@ mod tests {
         // Bấm "Tab Chuyển tab".
         draw(&mut app, 120, 40);
         click(&mut app, Action::NextTab(1));
-        assert_eq!(app.settings, Some(Tab::Options));
+        assert_eq!(app.settings, Some(Tab::Theme));
+    }
+
+    #[test]
+    fn calendar_tab_shows_the_config_file() {
+        let mut app = app_with_calendars();
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let path = home
+            .clone()
+            .unwrap_or_else(std::env::temp_dir)
+            .join(".config/lich/config.toml");
+        app.config = Config::empty_at(path.clone());
+        app.apply(Action::OpenSettings(Tab::Calendars));
+        let screen = draw(&mut app, 120, 40);
+        let shown = settings::display_path(&path);
+        assert!(
+            screen.contains("File cấu hình") && screen.contains(&shown),
+            "{screen}"
+        );
+        assert!(screen.contains("[[calendars]]"));
+        if home.is_some() && !cfg!(windows) {
+            assert_eq!(shown, "~/.config/lich/config.toml");
+        }
+        // Tab Giới thiệu cũng hiện file này.
+        app.apply(Action::OpenSettings(Tab::About));
+        assert!(draw(&mut app, 120, 40).contains(&shown));
     }
 
     #[test]
@@ -1151,6 +1180,7 @@ mod tests {
         for label in ["c Lịch", "o Tùy chọn", "t Theme", "q Thoát"] {
             assert!(footer.contains(label), "{footer}");
         }
+        assert!(footer.find("Tùy chọn").unwrap() < footer.find("Lịch").unwrap());
         assert!(!screen.contains("Trợ giúp"));
     }
 
