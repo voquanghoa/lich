@@ -189,10 +189,11 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
   - Âm lịch của ngày bắt đầu.
   - Địa điểm, Link (trường `URL` của ICS) và Mô tả, nếu có.
 - Mô tả có HTML: app bỏ tag, đổi `<br>`, `<p>` và `<li>` thành xuống dòng, giải mã `&amp;` và các ký tự khác. Với `<a href>`, app giữ chữ của link và thêm link trong ngoặc, khi chữ khác link.
+- Địa điểm hiện như chữ thường, có số `[n]` màu nhạt ở sau. Click vào chữ địa điểm hoặc bấm `n` thì mở `https://www.google.com/maps/search/<từ khoá>`, với từ khóa được mã hóa cho URL. Nếu địa điểm đã chứa link, app không thêm link bản đồ.
 - Link `http://` và `https://` trong địa điểm, trường Link và mô tả được tô màu và gạch chân, và có số `[n]`. Click vào link hoặc bấm `1`–`9` thì mở link bằng trình duyệt mặc định (`open`, `xdg-open`, `rundll32`). App không mở link có scheme khác, ví dụ `file://`.
-- Nút `⧉` ở cuối dòng đầu của mỗi trường copy trường đó. `y` copy tất cả, mỗi trường một dòng "Nhãn: nội dung". App copy bằng OSC 52, rồi gọi thêm `pbcopy`, `clip`, `wl-copy`, `xclip` hoặc `xsel`. Sau đó app hiện "Đã copy …" trong 2 giây.
-- Footer: `↑↓ Cuộn   1-9 Mở link   y Copy tất cả   Esc Đóng`. "1-9 Mở link" chỉ hiện khi sự kiện có link.
-- Kích thước: rộng khoảng 80% terminal, không quá 80 cột. Chiều cao vừa với nội dung, không quá 80% terminal. Nội dung dài hơn thì cuộn.
+- `y` hoặc mục "y Copy" của footer copy mọi trường, mỗi trường một dòng "Nhãn: nội dung". Không có nút copy cho từng trường. App copy bằng OSC 52, rồi gọi thêm `pbcopy`, `clip`, `wl-copy`, `xclip` hoặc `xsel`. Sau đó app hiện "Đã copy" trong 2 giây.
+- Footer: `↑↓ Cuộn   1-9 Mở link   y Copy   Esc Đóng`. "1-9 Mở link" chỉ hiện khi sự kiện có link.
+- Kích thước: rộng khoảng 80% terminal, không quá 80 cột. Chiều cao bằng khoảng 130% chiều cao của nội dung, không quá 90% terminal. Nội dung dài hơn thì cuộn.
 - `Esc`, `q`, nút `[x]` hoặc click bên ngoài đóng hộp. Vùng chọn ở lại danh sách.
 
 ### Phím

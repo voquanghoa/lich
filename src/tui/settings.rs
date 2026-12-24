@@ -413,7 +413,7 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Enter, click", "mở Chi tiết sự kiện"),
             ("Tab, Esc", "về lịch tháng"),
             ("1-9", "mở link (trong Chi tiết sự kiện)"),
-            ("y", "copy tất cả (trong Chi tiết sự kiện)"),
+            ("y", "copy (trong Chi tiết sự kiện)"),
         ],
     ),
     (

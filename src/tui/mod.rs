@@ -72,9 +72,8 @@ pub enum Action {
     PopupScroll(i32),
     /// Mở link thứ `n` (từ 0) của hộp Chi tiết sự kiện.
     OpenLink(usize),
-    /// Copy trường thứ `n` của hộp Chi tiết sự kiện (`0` là tên sự kiện).
-    CopyField(usize),
-    CopyAll,
+    /// Copy mọi trường của hộp Chi tiết sự kiện.
+    Copy,
     /// Đóng hộp Chi tiết sự kiện (bấm bên ngoài hộp).
     ClosePopup,
     /// Di chuyển con trỏ trong tab Tùy chọn.
@@ -326,14 +325,9 @@ impl App {
                     }
                 }
             }
-            Action::CopyField(n) => {
-                if let Some((text, what)) = self.popup.as_ref().and_then(|p| p.copy_text(n)) {
-                    self.copy(text, what);
-                }
-            }
-            Action::CopyAll => {
+            Action::Copy => {
                 if let Some(text) = self.popup.as_ref().map(EventPopup::copy_all) {
-                    self.copy(text, "tất cả");
+                    self.copy(text);
                 }
             }
             Action::ClosePopup => self.popup = None,
@@ -371,13 +365,13 @@ impl App {
     }
 
     /// Copy `text` vào clipboard và báo trong hộp Chi tiết sự kiện.
-    fn copy(&mut self, text: String, what: &str) {
+    fn copy(&mut self, text: String) {
         if !cfg!(test) {
             system::copy(&text);
         }
         self.last_copy = Some(text);
         if let Some(popup) = self.popup.as_mut() {
-            popup.show_toast(format!("Đã copy {}", what.to_lowercase()));
+            popup.show_toast("Đã copy".to_string());
         }
     }
 
@@ -1576,33 +1570,46 @@ END:VCALENDAR\r\n",
             "hôm nay",
             "13/11 năm Bính Ngọ",
             "Phòng 3, tầng 2",
-            "https://meet.example/abc [1]",
-            "bản nháp (https://docs.example/x) [2]",
+            // Địa điểm là chữ thường, với link bản đồ [1].
+            "Phòng 3, tầng 2 [1]",
+            "https://meet.example/abc [2]",
+            "bản nháp (https://docs.example/x) [3]",
             "Gọi lại sau.",
             "1-9 Mở link",
-            "y Copy tất cả",
-            "⧉",
+            "y Copy ",
         ] {
             assert!(screen.contains(text), "{text}\n{screen}");
         }
 
-        // Phím 2 mở link thứ hai; bấm vào link thứ nhất.
-        press(&mut app, KeyCode::Char('2'), KeyModifiers::NONE);
+        // Phím 3 mở link thứ ba; bấm vào link thứ hai.
+        press(&mut app, KeyCode::Char('3'), KeyModifiers::NONE);
         assert_eq!(app.last_opened.as_deref(), Some("https://docs.example/x"));
         draw(&mut app, 120, 40);
-        click(&mut app, Action::OpenLink(0));
+        click(&mut app, Action::OpenLink(1));
         assert_eq!(app.last_opened.as_deref(), Some("https://meet.example/abc"));
+        // Bấm vào chữ của địa điểm: tìm trên Google Maps.
+        let screen = draw(&mut app, 120, 40);
+        let line = screen.lines().find(|l| l.contains("Phòng 3")).unwrap();
+        let row = screen.lines().position(|l| l.contains("Phòng 3")).unwrap() as u16;
+        let col = line.split("Phòng").next().unwrap().chars().count() as u16;
+        click_at(&mut app, col + 1, row);
+        assert_eq!(
+            app.last_opened.as_deref(),
+            Some("https://www.google.com/maps/search/Ph%C3%B2ng+3%2C+t%E1%BA%A7ng+2")
+        );
         // Phím 9: không có link thứ 9.
         assert_eq!(
             app.key_action(key(KeyCode::Char('9'), KeyModifiers::NONE)),
             None
         );
 
-        // Nút copy của tên sự kiện, rồi copy tất cả.
+        // Không còn nút copy từng trường.
+        assert!(!screen.contains("⧉"));
+        // Phím y, hoặc bấm "y Copy" ở footer: copy mọi trường.
         draw(&mut app, 120, 40);
-        click(&mut app, Action::CopyField(0));
-        assert_eq!(app.last_copy.as_deref(), Some("Họp nhóm"));
-        assert!(draw(&mut app, 120, 40).contains("Đã copy tên sự kiện"));
+        click(&mut app, Action::Copy);
+        assert!(draw(&mut app, 120, 40).contains("Đã copy"));
+        app.last_copy = None;
         press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
         let all = app.last_copy.clone().unwrap();
         assert!(all.starts_with("Họp nhóm\nLịch: Demo\nThời gian: Thứ Hai, 21/12/2026"));
@@ -1803,9 +1810,13 @@ END:VCALENDAR\r\n",
         app.calendars = Calendars::load(crate::calendars::configured(&config), None);
         std::fs::remove_dir_all(&dir).unwrap();
         app.selected = SolarDate::new(2026, 12, 22);
-        // OPEN=c|o|t|i mở tab tương ứng; OPEN=k mở tab Phím tắt.
+        // OPEN=c|o|t|i mở tab tương ứng; OPEN=k mở tab Phím tắt; OPEN=e mở sự kiện đầu tiên.
         if let Ok(open) = std::env::var("OPEN") {
+            if open == "e" {
+                app.apply(Action::OpenEvent(0));
+            }
             let tab = match open.chars().next() {
+                Some('e') => None,
                 Some('k') => Some(Tab::Keys),
                 Some(c) => Tab::from_key(c),
                 None => None,

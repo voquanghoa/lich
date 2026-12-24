@@ -1,5 +1,5 @@
-//! Hộp Chi tiết sự kiện: mọi thông tin của một sự kiện, với nút copy cho từng
-//! trường và link mở được.
+//! Hộp Chi tiết sự kiện: mọi thông tin của một sự kiện, với nút copy và link
+//! mở được.
 //!
 //! - Mô tả có HTML (ví dụ của Google Calendar): app bỏ tag, đổi `<br>` và cuối
 //!   đoạn thành xuống dòng, và giữ link của `<a href>`.
@@ -39,6 +39,8 @@ struct Field {
     text: String,
     /// Phần thêm vào sau nội dung, màu nhạt, không copy (ví dụ "còn 3 ngày").
     note: Option<String>,
+    /// Link mà cả nội dung mở khi bấm vào (địa điểm: tìm trên Google Maps).
+    link: Option<usize>,
 }
 
 /// Hộp Chi tiết sự kiện đang mở.
@@ -61,16 +63,19 @@ impl EventPopup {
                 label: "Lịch",
                 text: entry.calendar.name.clone(),
                 note: None,
+                link: None,
             },
             Field {
                 label: "Thời gian",
                 text: time_text(ev),
                 note: Some(relative(ev, today)),
+                link: None,
             },
             Field {
                 label: "Âm lịch",
                 text: lunar_text(to_solar(ev.start.date())),
                 note: None,
+                link: None,
             },
         ];
         let optional = [
@@ -84,17 +89,25 @@ impl EventPopup {
                     label,
                     text,
                     note: None,
+                    link: None,
                 });
             }
         }
         let mut links: Vec<String> = Vec::new();
-        for field in &fields[3..] {
+        for field in &mut fields[3..] {
+            let mut has_link = false;
             for word in field.text.split_whitespace() {
-                if let Some((_, url, _)) = split_link(word)
-                    && !links.iter().any(|l| l == url)
-                {
-                    links.push(url.to_string());
+                if let Some((_, url, _)) = split_link(word) {
+                    has_link = true;
+                    if !links.iter().any(|l| l == url) {
+                        links.push(url.to_string());
+                    }
                 }
+            }
+            // Địa điểm không phải link: bấm vào thì tìm địa điểm trên Google Maps.
+            if field.label == "Địa điểm" && !has_link {
+                links.push(maps_url(&field.text));
+                field.link = Some(links.len() - 1);
             }
         }
         EventPopup {
@@ -106,15 +119,6 @@ impl EventPopup {
             max_scroll: 0,
             toast: None,
         }
-    }
-
-    /// Nội dung để copy của trường `index`; `0` là tên sự kiện.
-    pub(super) fn copy_text(&self, index: usize) -> Option<(String, &'static str)> {
-        if index == 0 {
-            return Some((self.summary.clone(), "tên sự kiện"));
-        }
-        let field = self.fields.get(index - 1)?;
-        Some((field.text.clone(), field.label))
     }
 
     /// Mọi trường, mỗi trường một dòng "Nhãn: nội dung".
@@ -134,6 +138,30 @@ impl EventPopup {
     pub(super) fn scroll_by(&mut self, n: i32) {
         self.scroll = (self.scroll as i32 + n).clamp(0, self.max_scroll as i32) as u16;
     }
+}
+
+/// Link tìm `place` trên Google Maps.
+fn maps_url(place: &str) -> String {
+    let query = place.split_whitespace().collect::<Vec<_>>().join(" ");
+    format!(
+        "https://www.google.com/maps/search/{}",
+        percent_encode(&query)
+    )
+}
+
+/// Mã hóa URL (RFC 3986): giữ chữ, số và `-._~`; khoảng trắng thành `+`.
+fn percent_encode(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 fn to_solar(date: chrono::NaiveDate) -> SolarDate {
@@ -348,10 +376,9 @@ struct Seg {
     link: Option<usize>,
 }
 
-/// Một dòng của hộp, và trường mà nút copy ở cuối dòng copy (nếu có).
+/// Một dòng của hộp.
 struct Row {
     segs: Vec<Seg>,
-    copy: Option<usize>,
 }
 
 fn width_of(text: &str) -> usize {
@@ -451,17 +478,11 @@ fn rows(popup: &EventPopup, st: &Styles, truecolor: bool, width: usize) -> Vec<R
         link: None,
     }];
     title.extend(words(&popup.summary, st.title, st, &popup.links));
-    for (i, segs) in lay_out(title, width, 2).into_iter().enumerate() {
-        out.push(Row {
-            segs,
-            copy: (i == 0).then_some(0),
-        });
+    for segs in lay_out(title, width, 2) {
+        out.push(Row { segs });
     }
-    out.push(Row {
-        segs: Vec::new(),
-        copy: None,
-    });
-    for (index, field) in popup.fields.iter().enumerate() {
+    out.push(Row { segs: Vec::new() });
+    for field in &popup.fields {
         let label = Seg {
             text: format!("{:<LABEL$}", field.label),
             style: st.subtitle,
@@ -470,10 +491,7 @@ fn rows(popup: &EventPopup, st: &Styles, truecolor: bool, width: usize) -> Vec<R
         let multiline = field.text.contains('\n') || field.label == "Mô tả";
         if multiline {
             // Mô tả: nhãn ở một dòng, các đoạn ở dưới, thụt vào 2 cột.
-            out.push(Row {
-                segs: vec![label],
-                copy: Some(index + 1),
-            });
+            out.push(Row { segs: vec![label] });
             for paragraph in field.text.split('\n') {
                 let mut segs = vec![Seg {
                     text: "  ".into(),
@@ -482,13 +500,27 @@ fn rows(popup: &EventPopup, st: &Styles, truecolor: bool, width: usize) -> Vec<R
                 }];
                 segs.extend(words(paragraph, st.text, st, &popup.links));
                 for segs in lay_out(segs, width, 2) {
-                    out.push(Row { segs, copy: None });
+                    out.push(Row { segs });
                 }
             }
             continue;
         }
         let mut segs = vec![label];
-        segs.extend(words(&field.text, st.text, st, &popup.links));
+        match field.link {
+            // Chữ bình thường, nhưng cả nội dung là vùng bấm; số link màu nhạt ở sau.
+            Some(n) => {
+                for mut seg in words(&field.text, st.text, st, &popup.links) {
+                    seg.link = Some(n);
+                    segs.push(seg);
+                }
+                segs.push(Seg {
+                    text: format!(" [{}]", n + 1),
+                    style: st.hint,
+                    link: None,
+                });
+            }
+            None => segs.extend(words(&field.text, st.text, st, &popup.links)),
+        }
         if let Some(note) = &field.note {
             segs.push(Seg {
                 text: format!(" · {note}"),
@@ -496,11 +528,8 @@ fn rows(popup: &EventPopup, st: &Styles, truecolor: bool, width: usize) -> Vec<R
                 link: None,
             });
         }
-        for (i, segs) in lay_out(segs, width, LABEL).into_iter().enumerate() {
-            out.push(Row {
-                segs,
-                copy: (i == 0).then_some(index + 1),
-            });
+        for segs in lay_out(segs, width, LABEL) {
+            out.push(Row { segs });
         }
     }
     out
@@ -517,7 +546,7 @@ pub(super) fn key(popup: &EventPopup, key: KeyEvent) -> Option<Action> {
             let n = c as usize - '1' as usize;
             (n < popup.links.len()).then_some(Action::OpenLink(n))
         }
-        KeyCode::Char('y') => Some(Action::CopyAll),
+        KeyCode::Char('y') => Some(Action::Copy),
         KeyCode::Esc | KeyCode::Char('q') => Some(Action::Close),
         _ => None,
     }
@@ -532,14 +561,14 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
         .max(area.width.min(48))
         .min(MAX_WIDTH)
         .min(area.width);
-    // Viền (2), lề trong (2), nút copy và khoảng trắng trước nó (2).
-    let content_width = width.saturating_sub(6) as usize;
+    // Viền (2) và lề trong (2).
+    let content_width = width.saturating_sub(4) as usize;
     let lines = rows(popup, st, truecolor, content_width);
     let mut footer: Vec<FooterItem> = vec![("↑↓", "Cuộn", None)];
     if !popup.links.is_empty() {
         footer.push(("1-9", "Mở link", None));
     }
-    footer.push(("y", "Copy tất cả", Some(Action::CopyAll)));
+    footer.push(("y", "Copy", Some(Action::Copy)));
     footer.push(("Esc", "Đóng", Some(Action::Close)));
     let footer = settings::footer_rows(&footer, width.saturating_sub(4));
     let toast = popup
@@ -549,8 +578,9 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
         .map(|(t, _)| t.clone());
     // Viền (2), dòng trống ở trên (1), đường kẻ và footer, thông báo.
     let chrome = 3 + 1 + footer.len() as u16 + u16::from(toast.is_some());
-    let max_height = (area.height * 4 / 5).max(area.height.min(12));
-    let height = (lines.len() as u16 + chrome)
+    // Cao hơn nội dung khoảng 30%, nhưng không quá 90% terminal.
+    let max_height = (area.height * 9 / 10).max(area.height.min(12));
+    let height = ((lines.len() as u16 + chrome) * 13 / 10)
         .min(max_height)
         .min(area.height);
     let rect = super::centered(area, width, height);
@@ -577,7 +607,6 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
     popup.scroll = popup.scroll.min(popup.max_scroll);
     let scroll = popup.scroll as usize;
 
-    let copy_x = inner.x + inner.width - 2;
     for (i, row) in lines.into_iter().skip(scroll).take(visible).enumerate() {
         let y = top + i as u16;
         let mut x = inner.x + 1;
@@ -593,16 +622,6 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
                 app.hits.push((r, Action::OpenLink(n)));
             }
             x += w;
-        }
-        if let Some(field) = row.copy {
-            let r = Rect::new(copy_x, y, 1, 1);
-            let style = if app.hovered(r) {
-                st.button_hover
-            } else {
-                st.hint
-            };
-            frame.render_widget(Paragraph::new(Span::styled("⧉", style)), r);
-            app.hits.push((r, Action::CopyField(field)));
         }
     }
 }
@@ -626,6 +645,14 @@ mod tests {
         // Không phải HTML: giữ nguyên, chỉ giải mã ký tự.
         assert_eq!(html_to_text("a < b > c"), "a < b > c");
         assert_eq!(html_to_text("<https://c.example>"), "https://c.example");
+    }
+
+    #[test]
+    fn maps_links_are_encoded() {
+        assert_eq!(
+            maps_url("Phòng 3,  tầng 2"),
+            "https://www.google.com/maps/search/Ph%C3%B2ng+3%2C+t%E1%BA%A7ng+2"
+        );
     }
 
     #[test]
