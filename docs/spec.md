@@ -188,6 +188,10 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Màn hình có 5 tab: `Lịch · Tùy chọn · Theme · Phím tắt · Giới thiệu`.
 - Viền trên có tiêu đề ` Cài đặt ` ở bên trái và nút `[x]` ở bên phải. Hàng đầu bên trong là hàng tab; tab đang hiện có màu nổi bật. Một đường kẻ ngăn hàng tab với nội dung của tab.
+- Đáy màn hình có một footer hướng dẫn, ngăn với nội dung bằng một đường kẻ:
+  - Footer hiện các phím riêng của tab đang hiện, rồi `Tab Chuyển tab` và `Esc Đóng`. Ví dụ: tab Lịch có `Space Bật/tắt`, `a Thêm`, `d Xóa`, `r Cập nhật` và `R Cập nhật tất cả`; tab Tùy chọn có `Space Đổi`; tab Theme có `↑↓ Thay đổi`.
+  - Form thêm lịch có footer riêng: `Enter Lưu`, `Tab Trường sau`, `Esc Đóng form`. Câu hỏi xác nhận xóa có `y Xóa` và `Esc Hủy`.
+  - Footer xuống dòng khi thiếu chỗ. Click vào một mục của footer có cùng tác dụng như phím đó.
 - Mọi tab dùng cùng một kích thước: khoảng 80% terminal, không lớn hơn 90×30. Nội dung dài hơn khung thì cuộn.
 - Phím tắt trên màn hình chính: `c` (Lịch), `o` (Tùy chọn), `t` (Theme), `i` (Giới thiệu). Tab Phím tắt không có phím tắt.
 - Trong màn hình Cài đặt:

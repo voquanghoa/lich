@@ -1056,7 +1056,7 @@ mod tests {
         // Chuột: bấm vào tên theme.
         app.apply(Action::OpenSettings(Tab::Theme));
         let screen = draw(&mut app, 120, 40);
-        assert!(screen.contains("Parallax") && screen.contains("App lưu theme ngay"));
+        assert!(screen.contains("Parallax") && screen.contains("↑↓ Thay đổi"));
         assert!(!app.hits.iter().any(|(_, a)| matches!(a, Action::Select(_))));
         click(&mut app, Action::ThemePick(0));
         assert_eq!(app.config.theme(), Some("acid"));
@@ -1089,6 +1089,58 @@ mod tests {
             }
             assert!(screen.contains("[x]"), "{tab:?}\n{screen}");
         }
+    }
+
+    #[test]
+    fn settings_footer_shows_the_keys_of_each_tab() {
+        let footer = |app: &mut App, w: u16, h: u16| {
+            let screen = draw(app, w, h);
+            let rect = app.dialog.unwrap();
+            let lines: Vec<String> = screen.lines().map(String::from).collect();
+            // Các dòng dưới đường kẻ cuối cùng của khung.
+            let bottom = (rect.y + rect.height - 1) as usize;
+            let rule = (rect.y as usize..bottom)
+                .rev()
+                .find(|&y| lines[y].contains("║──"))
+                .unwrap();
+            lines[rule + 1..bottom].join("\n")
+        };
+        let mut app = app_with_calendars();
+        for (tab, own) in [
+            (
+                Tab::Calendars,
+                vec!["Space Bật/tắt", "a Thêm", "R Cập nhật tất cả"],
+            ),
+            (Tab::Options, vec!["Space Đổi"]),
+            (Tab::Theme, vec!["↑↓ Thay đổi"]),
+            (Tab::Keys, vec![]),
+            (Tab::About, vec![]),
+        ] {
+            app.apply(Action::OpenSettings(tab));
+            for (w, h) in [(120, 40), (MIN_WIDTH, MIN_HEIGHT)] {
+                let text = footer(&mut app, w, h);
+                for item in own.iter().chain(&["Tab Chuyển tab", "Esc Đóng"]) {
+                    assert!(text.contains(item), "{tab:?} {w}: {item}\n{text}");
+                }
+            }
+            if tab != Tab::Theme {
+                assert!(!footer(&mut app, 120, 40).contains("Thay đổi"));
+            }
+        }
+        // Form thêm lịch có footer riêng; bấm "Esc Đóng form" đóng form.
+        app.apply(Action::OpenSettings(Tab::Calendars));
+        app.apply(Action::Calendar(CalendarAction::Add));
+        let text = footer(&mut app, 120, 40);
+        assert!(
+            text.contains("Enter Lưu") && text.contains("Esc Đóng form"),
+            "{text}"
+        );
+        click(&mut app, Action::Close);
+        assert_eq!(app.settings, Some(Tab::Calendars));
+        // Bấm "Tab Chuyển tab".
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::NextTab(1));
+        assert_eq!(app.settings, Some(Tab::Options));
     }
 
     #[test]
@@ -1439,7 +1491,6 @@ mod tests {
             app.apply(open);
             let screen = draw(&mut app, 120, 40);
             assert!(screen.contains("[x]"), "{open:?}");
-            assert!(!screen.contains("Esc Đóng") && !screen.contains("Esc Hủy"));
             click(&mut app, Action::Close);
             assert!(!dialog_is_open(&app) && !app.quit, "{open:?} [x]");
 

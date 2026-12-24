@@ -177,18 +177,26 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) 
         Paragraph::new("─".repeat(inner.width as usize)).style(st.border),
         rule,
     );
+    // Footer hướng dẫn ở đáy, ngăn với nội dung bằng một đường kẻ.
+    let footer = footer_rows(&footer_items(app, tab), inner.width.saturating_sub(2));
+    let footer_height = footer.len() as u16 + 1;
+    if inner.height <= HEADER_ROWS + footer_height + 1 {
+        return;
+    }
+    let footer_top = inner.y + inner.height - footer_height;
+    render_footer(frame, app, st, inner, footer_top, footer);
     let content = Rect::new(
         inner.x,
         inner.y + HEADER_ROWS,
         inner.width,
-        inner.height - HEADER_ROWS,
+        footer_top - inner.y - HEADER_ROWS,
     );
     match tab {
         Tab::Calendars => calendar_page::render(frame, app, st, content),
         Tab::Options => options::render(frame, app, st, content),
         Tab::Theme => render_themes(frame, app, st, content),
         Tab::Keys => {
-            let lines = key_lines(st);
+            let lines = key_lines(st, content.width as usize - 2);
             render_text(frame, app, content, lines);
         }
         Tab::About => {
@@ -240,8 +248,7 @@ fn render_text(frame: &mut Frame, app: &mut App, area: Rect, lines: Vec<Line<'st
 /// Tab Theme: danh sách theme. Chọn theme thì app áp dụng và lưu ngay.
 fn render_themes(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let count = app.themes.len();
-    // Dòng cuối là gợi ý; một dòng trống ở trên nó.
-    let visible = area.height.saturating_sub(2) as usize;
+    let visible = area.height as usize;
     if visible == 0 {
         return;
     }
@@ -267,14 +274,121 @@ fn render_themes(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         frame.render_widget(Paragraph::new(name).style(style), line);
         app.hits.push((line, Action::ThemePick(index)));
     }
-    let hint = Rect::new(area.x, area.y + area.height - 1, area.width, 1);
+}
+
+/// Một mục của footer: phím, việc của phím, và hành động khi bấm chuột vào mục.
+type FooterItem = (&'static str, &'static str, Option<Action>);
+
+/// Khoảng cách giữa hai mục của footer.
+const FOOTER_GAP: u16 = 3;
+
+/// Các mục của footer: phím riêng của tab đang hiện, rồi phím chung của mọi tab.
+fn footer_items(app: &App, tab: Tab) -> Vec<FooterItem> {
+    use CalendarAction as C;
+    let cal = |c: CalendarAction| Some(Action::Calendar(c));
+    let page = app.page.as_ref();
+    if tab == Tab::Calendars {
+        // Form và câu hỏi xác nhận nhận mọi phím, nên chúng có footer riêng.
+        if page.is_some_and(|p| p.has_form()) {
+            return vec![
+                ("Enter", "Lưu", cal(C::FormSave)),
+                ("Tab", "Trường sau", cal(C::FormNext(1))),
+                ("Esc", "Đóng form", Some(Action::Close)),
+            ];
+        }
+        if page.is_some_and(|p| p.confirming()) {
+            return vec![
+                ("y", "Xóa", cal(C::Confirm(true))),
+                ("Esc", "Hủy", cal(C::Confirm(false))),
+            ];
+        }
+    }
+    let mut items: Vec<FooterItem> = match tab {
+        Tab::Calendars => {
+            let cursor = page.map_or(0, |p| p.cursor);
+            vec![
+                ("Space", "Bật/tắt", cal(C::Toggle(cursor))),
+                ("a", "Thêm", cal(C::Add)),
+                ("d", "Xóa", cal(C::Delete)),
+                ("r", "Cập nhật", cal(C::Refresh)),
+                ("R", "Cập nhật tất cả", cal(C::RefreshAll)),
+            ]
+        }
+        Tab::Options => vec![(
+            "Space",
+            "Đổi",
+            Some(Action::OptionToggle(app.option_cursor)),
+        )],
+        Tab::Theme => vec![("↑↓", "Thay đổi", None)],
+        Tab::Keys | Tab::About => Vec::new(),
+    };
+    items.push(("Tab", "Chuyển tab", Some(Action::NextTab(1))));
+    items.push(("Esc", "Đóng", Some(Action::Close)));
+    items
+}
+
+fn item_width(item: &FooterItem) -> u16 {
+    (item.0.chars().count() + 1 + item.1.chars().count()) as u16
+}
+
+/// Chia các mục của footer thành các dòng rộng không quá `width`.
+fn footer_rows(items: &[FooterItem], width: u16) -> Vec<Vec<FooterItem>> {
+    let mut rows: Vec<Vec<FooterItem>> = Vec::new();
+    let mut used = 0;
+    for &item in items {
+        let w = item_width(&item);
+        match rows.last_mut() {
+            Some(row) if used + FOOTER_GAP + w <= width => {
+                row.push(item);
+                used += FOOTER_GAP + w;
+            }
+            _ => {
+                rows.push(vec![item]);
+                used = w;
+            }
+        }
+    }
+    rows
+}
+
+/// Vẽ đường kẻ ở dòng `top` và các dòng của footer bên dưới nó.
+fn render_footer(
+    frame: &mut Frame,
+    app: &mut App,
+    st: &Styles,
+    inner: Rect,
+    top: u16,
+    rows: Vec<Vec<FooterItem>>,
+) {
+    let rule = Rect::new(inner.x, top, inner.width, 1);
     frame.render_widget(
-        Paragraph::new(Span::styled(
-            " ↑ ↓ hoặc bấm chuột để chọn. App lưu theme ngay.",
-            st.hint,
-        )),
-        hint,
+        Paragraph::new("─".repeat(inner.width as usize)).style(st.border),
+        rule,
     );
+    for (i, row) in rows.into_iter().enumerate() {
+        let y = top + 1 + i as u16;
+        let mut x = inner.x + 1;
+        for item in row {
+            let rect = Rect::new(x, y, item_width(&item), 1).intersection(inner);
+            let hovered = item.2.is_some() && app.hovered(rect);
+            let (key_style, text_style) = if hovered {
+                (st.button_hover, st.button_hover)
+            } else {
+                (st.special.add_modifier(Modifier::BOLD), st.hint)
+            };
+            frame.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(item.0, key_style),
+                    Span::styled(format!(" {}", item.1), text_style),
+                ])),
+                rect,
+            );
+            if let Some(action) = item.2 {
+                app.hits.push((rect, action));
+            }
+            x += item_width(&item) + FOOTER_GAP;
+        }
+    }
 }
 
 /// Bảng phím của tab Phím tắt.
@@ -312,7 +426,7 @@ const KEYS: [(&str, &[(&str, &str)]); 3] = [
     ),
 ];
 
-fn key_lines(st: &Styles) -> Vec<Line<'static>> {
+fn key_lines(st: &Styles, width: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for (i, (heading, rows)) in KEYS.iter().enumerate() {
         if i > 0 {
@@ -320,10 +434,15 @@ fn key_lines(st: &Styles) -> Vec<Line<'static>> {
         }
         lines.push(Line::styled(*heading, st.subtitle));
         for (key, what) in rows.iter() {
-            lines.push(Line::from(vec![
-                Span::styled(format!("  {key:<11} "), st.special),
-                Span::styled(*what, st.text),
-            ]));
+            // Việc của phím dài thì xuống dòng, thụt vào thẳng cột.
+            lines.extend(detail::wrap(
+                vec![
+                    Span::styled(format!("  {key:<11} "), st.special),
+                    Span::styled(*what, st.text),
+                ],
+                width,
+                14,
+            ));
         }
     }
     lines

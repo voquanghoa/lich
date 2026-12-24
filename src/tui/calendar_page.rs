@@ -9,7 +9,7 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::{Action, App, Styles, render_button_row};
+use super::{Action, App, Styles};
 use crate::calendars::{self, CalendarInfo, Calendars};
 use crate::colour::Colour;
 use crate::config::UserCalendar;
@@ -46,6 +46,14 @@ impl CalendarPage {
     /// Form thêm lịch hoặc câu hỏi xác nhận xóa đang mở: chúng nhận mọi phím.
     pub(super) fn busy(&self) -> bool {
         self.form.is_some() || self.confirm_delete.is_some()
+    }
+
+    pub(super) fn has_form(&self) -> bool {
+        self.form.is_some()
+    }
+
+    pub(super) fn confirming(&self) -> bool {
+        self.confirm_delete.is_some()
     }
 }
 
@@ -513,8 +521,8 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect)
         rows.push((row_line(app, st, i, width, i == cursor), Some(i)));
     }
 
-    // Hai dòng cuối là thông báo và hàng nút.
-    let visible = (inner.height - 2) as usize;
+    // Dòng cuối là thông báo.
+    let visible = (inner.height - 1) as usize;
     let cursor_row = rows
         .iter()
         .position(|(_, cal)| *cal == Some(cursor))
@@ -532,21 +540,12 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect)
     let bottom = inner.y + inner.height;
     if let Some((text, error)) = app.page.as_ref().and_then(|p| p.status.clone()) {
         let style = if error { st.sunday } else { st.special };
-        let r = Rect::new(inner.x, bottom - 2, inner.width, 1);
-        frame.render_widget(Paragraph::new(Span::styled(tail(&text, width), style)), r);
+        let r = Rect::new(inner.x, bottom - 1, inner.width, 1);
+        frame.render_widget(
+            Paragraph::new(Span::styled(format!(" {}", tail(&text, width - 1)), style)),
+            r,
+        );
     }
-    let buttons = Rect::new(inner.x, bottom - 1, inner.width, 1);
-    let items: Vec<(String, Action, bool)> = [
-        (" Space Bật/tắt ", CalendarAction::Toggle(cursor)),
-        (" a Thêm ", CalendarAction::Add),
-        (" d Xóa ", CalendarAction::Delete),
-        (" r Cập nhật ", CalendarAction::Refresh),
-        (" R Tất cả ", CalendarAction::RefreshAll),
-    ]
-    .into_iter()
-    .map(|(label, a)| (label.to_string(), Action::Calendar(a), false))
-    .collect();
-    render_button_row(frame, app, st, buttons, &items);
 }
 
 fn render_form(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect) {
@@ -596,17 +595,10 @@ fn render_form(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect) {
         error.map(|e| (e, st.sunday))
     };
     if let Some((text, style)) = message {
-        let r = Rect::new(inner.x, inner.y + inner.height - 2, inner.width, 1);
+        let r = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
         frame.render_widget(
             Paragraph::new(Span::styled(format!(" {}", tail(&text, width - 1)), style)),
             r,
         );
     }
-    let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [(
-        " Enter Lưu ".to_string(),
-        Action::Calendar(CalendarAction::FormSave),
-        false,
-    )];
-    render_button_row(frame, app, st, buttons, &items);
 }

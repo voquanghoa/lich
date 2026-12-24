@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::{Action, App, Styles, render_button_row};
+use super::{Action, App, Styles};
 use crate::print::WeekStart;
 
 /// Số tùy chọn.
@@ -81,7 +81,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect)
         ),
     ];
 
-    if inner.height < rows.len() as u16 + 2 {
+    if inner.height < rows.len() as u16 {
         return;
     }
     // Các dòng tùy chọn không rộng quá 60 cột, để nhãn và giá trị không xa nhau.
@@ -101,12 +101,4 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect)
         );
         app.hits.push((r, Action::OptionToggle(i)));
     }
-
-    let buttons = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    let items = [(
-        " Space Đổi ".to_string(),
-        Action::OptionToggle(cursor),
-        false,
-    )];
-    render_button_row(frame, app, st, buttons, &items);
 }
