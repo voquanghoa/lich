@@ -1013,6 +1013,21 @@ fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
             }
         }
     }
+    // Sự kiện dưới con trỏ chuột: tô như ô ngày dưới con trỏ. Sự kiện đang chọn giữ màu chọn.
+    let hovered = app
+        .hover
+        .filter(|&p| inner.contains(p) && app.popup.is_none() && app.settings.is_none())
+        .map(|p| scroll + (p.y - inner.y) as usize)
+        .and_then(|k| {
+            rows.iter()
+                .position(|&(first, count)| (first..first + count).contains(&k))
+        });
+    if let Some(index) = hovered.filter(|&i| !(focused && i == app.event_cursor)) {
+        let (first, count) = rows[index];
+        for line in &mut lines[first..first + count] {
+            *line = std::mem::take(line).patch_style(Modifier::REVERSED);
+        }
+    }
     frame.render_widget(Paragraph::new(lines).scroll((app.event_scroll, 0)), inner);
 }
 
@@ -1555,6 +1570,31 @@ END:VCALENDAR\r\n",
         click(&mut app, Action::Select(SolarDate::new(2026, 12, 24)));
         assert_eq!(app.focus, Focus::Grid);
         assert_eq!(app.selected, SolarDate::new(2026, 12, 24));
+    }
+
+    #[test]
+    fn hovering_an_event_highlights_it() {
+        let mut app = app_with_events();
+        draw(&mut app, 120, 40);
+        let (rect, _) = *app
+            .hits
+            .iter()
+            .find(|(_, a)| *a == Action::OpenEvent(1))
+            .unwrap();
+        let reversed = |app: &mut App| {
+            let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            terminal.draw(|frame| render(frame, app)).unwrap();
+            let buffer = terminal.backend().buffer().clone();
+            (rect.x..rect.x + rect.width)
+                .any(|x| buffer[(x, rect.y)].modifier.contains(Modifier::REVERSED))
+        };
+        assert!(!reversed(&mut app));
+        app.hover = Some(Position::new(rect.x + 2, rect.y));
+        assert!(reversed(&mut app));
+        // Sự kiện đang chọn (khi khung Sự kiện có vùng chọn) giữ màu chọn.
+        app.focus = Focus::Events;
+        app.event_cursor = 1;
+        assert!(!reversed(&mut app));
     }
 
     #[test]

@@ -223,6 +223,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Click vào ô ngày để chọn ngày đó.
 - Cuộn lên hoặc xuống để đổi tháng. Trên khung Chi tiết ngày, con lăn cuộn khung đó. Trên khung Sự kiện, con lăn chọn sự kiện.
 - Click vào một sự kiện để mở Chi tiết sự kiện.
+- Khi con trỏ chuột nằm trên một sự kiện, các dòng của sự kiện đó hiện đảo màu, như ô ngày dưới con trỏ. Sự kiện đang chọn (khi khung Sự kiện có vùng chọn) giữ màu chọn.
 - Màn hình Cài đặt và hộp Chi tiết sự kiện hỗ trợ chuột.
 
 ### Màn hình Cài đặt
