@@ -359,9 +359,15 @@ pub fn day(date: SolarDate, opts: &PrintOptions, cals: &Calendars) -> String {
     let hours: Vec<String> = info
         .gio_hoang_dao
         .iter()
-        .map(|g| format!("{} ({:02}–{:02})", g.chi.vi(), g.start_hour, g.end_hour))
+        .map(|g| {
+            format!(
+                "{} ({:02}–{:02})",
+                with_han(opts, g.chi.vi(), g.chi.han()),
+                g.start_hour,
+                g.end_hour
+            )
+        })
         .collect();
-    let _ = writeln!(out, "Giờ hoàng đạo: {}", hours.join(", "));
 
     let tiet = match info.tiet_khi_start {
         Some(term) => format!(
@@ -371,6 +377,11 @@ pub fn day(date: SolarDate, opts: &PrintOptions, cals: &Calendars) -> String {
         None => with_han(opts, info.tiet_khi.vi(), info.tiet_khi.han()),
     };
     let _ = writeln!(out, "Tiết khí: {tiet}");
+
+    let moon = crate::moon::moon_info(date);
+    let _ = writeln!(out, "Mặt trăng: {}", moon.phase_text());
+    let _ = writeln!(out, "Tuổi trăng: {}", moon.age_text());
+    let _ = writeln!(out, "Giờ hoàng đạo: {}", hours.join(", "));
 
     let truc = info.truc;
     let _ = writeln!(
@@ -550,8 +561,11 @@ mod tests {
         assert!(text.contains("Hôm nay"));
         assert!(text.contains("Ngày Kỷ Tỵ 己巳 · tháng Canh Tý 庚子 · năm Bính Ngọ 丙午"));
         assert!(text.contains("Ngày hắc đạo (Huyền Vũ) · Tuổi xung: Hợi · Ngày Tam nương"));
-        assert!(text.contains("Giờ hoàng đạo: Sửu (01–03), Thìn (07–09)"));
+        assert!(text.contains("Giờ hoàng đạo: Sửu 丑 (01–03), Thìn 辰 (07–09)"));
         assert!(text.contains("Trực Chấp 執 (xấu)"));
+        // 21/12/2026: 3 ngày trước trăng tròn (24/12).
+        assert!(text.contains("Mặt trăng: 🌔 Trăng khuyết đầu tháng · sáng"));
+        assert!(text.contains("ngày · trăng tròn sau 3 ngày"));
     }
 
     #[test]
@@ -563,7 +577,8 @@ mod tests {
         let text = day(SolarDate::new(2026, 12, 22), &o, &Calendars::empty());
         assert!(text.contains("Còn 1 ngày nữa"));
         assert!(text.contains("Tiết khí: Đông chí (bắt đầu hôm nay)"));
-        assert!(!text.contains("己"));
+        assert!(text.contains("Giờ hoàng đạo: Tý (23–01), Sửu (01–03)"));
+        assert!(!text.contains("己") && !text.contains("丑"));
     }
 
     #[test]

@@ -108,7 +108,7 @@ fn jd_to_date(jd: i64) -> SolarDate {
 }
 
 /// Thời điểm (JD, UTC) của điểm sóc thứ `k` sau điểm sóc 01/01/1900.
-fn new_moon(k: i64) -> f64 {
+pub(crate) fn new_moon(k: i64) -> f64 {
     let k = k as f64;
     let t = k / 1236.85;
     let t2 = t * t;

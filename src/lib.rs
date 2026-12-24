@@ -7,6 +7,7 @@ pub mod colour;
 pub mod config;
 pub mod ics;
 pub mod lunar;
+pub mod moon;
 pub mod nav;
 pub mod print;
 pub mod sao;

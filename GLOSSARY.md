@@ -9,7 +9,7 @@ Ngày hiện tại theo đồng hồ của máy.
 _Avoid_: ngày hiện hành
 
 **Ngày được chọn**:
-Ngày mà con trỏ đang ở trên lưới tháng. Khung chi tiết luôn mô tả ngày này.
+Ngày mà con trỏ đang ở trên lưới tháng. Khung Chi tiết ngày luôn mô tả ngày này.
 _Avoid_: ngày đang xem, ngày active, focus
 
 **Tháng hiển thị**:
@@ -24,6 +24,14 @@ Ngày 1 và ngày 15 của một tháng âm.
 
 **Tháng nhuận**:
 Tháng âm được thêm trong năm có 13 tháng âm. Nó là tháng đầu tiên không chứa trung khí.
+
+**Tuổi trăng**:
+Số ngày từ thời điểm trăng mới (sóc) gần nhất trước đó, ví dụ 10,3 ngày. Pha trăng và phần trăm được chiếu sáng suy ra từ tuổi trăng.
+_Avoid_: tuổi mặt trăng
+
+**Pha trăng**:
+Một trong 8 pha: Trăng mới, Lưỡi liềm đầu tháng, Thượng huyền, Trăng khuyết đầu tháng, Trăng tròn, Trăng khuyết cuối tháng, Hạ huyền, Lưỡi liềm cuối tháng.
+_Avoid_: tuần trăng
 
 **Can Chi**:
 Tên theo hệ 10 Can và 12 Chi cho năm, tháng, ngày và giờ. App hiện tên tiếng Việt và chữ Hán, ví dụ Kỷ Tỵ 己巳.
@@ -90,6 +98,18 @@ App in một tháng hoặc một ngày ra stdout rồi thoát. Đây là chế �
 **Cài đặt**:
 Màn hình đặt trên giao diện chính, gồm nhiều tab. Mỗi tab có một phím tắt mở màn hình và hiện tab đó.
 _Avoid_: popup, hộp thoại, màn hình phụ, menu
+
+**Chi tiết ngày**:
+Khung mô tả ngày được chọn: ngày âm, Can Chi, xem ngày và mặt trăng.
+_Avoid_: khung chi tiết, Chi tiết
+
+**Chi tiết sự kiện**:
+Hộp hiện mọi thông tin của một sự kiện, với nút copy và link mở được.
+_Avoid_: popup sự kiện
+
+**Vùng chọn**:
+Khung đang nhận phím mũi tên trên màn hình chính: lưới tháng hoặc danh sách sự kiện.
+_Avoid_: focus
 
 **Tab**:
 Một phần của màn hình Cài đặt. Mỗi lần chỉ một tab hiện ra.

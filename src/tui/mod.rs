@@ -560,7 +560,7 @@ fn column(weekday: u8, start: WeekStart) -> u16 {
 
 /// Chiều cao nhỏ nhất của khung "Sự kiện".
 const EVENTS_MIN_HEIGHT: u16 = 5;
-/// Chiều cao nhỏ nhất của khung "Chi tiết" khi nó ở dưới bảng.
+/// Chiều cao nhỏ nhất của khung "Chi tiết ngày" khi nó ở dưới bảng.
 const DETAIL_MIN_HEIGHT: u16 = 5;
 
 /// Chiều cao khung lịch tháng: viền trên, một dòng trống, hàng điều hướng, một dòng trống, đường kẻ, hàng thứ,
@@ -638,7 +638,7 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
 
     // Viền trên và hàng điều hướng (không chia cột).
     rule(y, '╔', '═', '═', '╗');
-    // Tiêu đề ở bên trái viền trên, như khung "Chi tiết" và "Sự kiện".
+    // Tiêu đề ở bên trái viền trên, như khung "Chi tiết ngày" và "Sự kiện".
     let name = " Lịch âm dương ";
     let title_at = (width > name.chars().count() as u16 + 2).then_some(x0 + 1);
     // Một dòng trống giữa tiêu đề và hàng điều hướng, và một dòng trống
@@ -806,7 +806,7 @@ fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// Khung "Chi tiết". `with_events`: thêm sự kiện vào cuối (khi màn hình hẹp).
+/// Khung "Chi tiết ngày". `with_events`: thêm sự kiện vào cuối (khi màn hình hẹp).
 fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect, with_events: bool) {
     if area.height < 3 {
         return;
@@ -815,7 +815,7 @@ fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect, with
         .borders(Borders::ALL)
         .border_type(BorderType::Double)
         .border_style(st.border)
-        .title(Span::styled(" Chi tiết ", st.title))
+        .title(Span::styled(" Chi tiết ngày ", st.title))
         .padding(Padding::new(1, 1, 1, 0));
     let inner = block.inner(area);
     let width = inner.width as usize;
@@ -1197,8 +1197,15 @@ mod tests {
         assert!(screen.contains("╔ Lịch âm dương ═"));
         assert!(screen.contains("Tháng 12/2026"));
         assert!(screen.contains(" Hôm nay "));
-        assert!(screen.contains("Chi tiết"));
+        assert!(screen.contains("╔ Chi tiết ngày ═"));
         assert!(screen.contains("Ngày Kỷ Tỵ"));
+        // 21/12/2026: Giờ tốt có chữ Hán, và phần mặt trăng.
+        assert!(
+            screen.contains("丑") && screen.contains("Giờ tốt"),
+            "{screen}"
+        );
+        assert!(screen.contains("Mặt trăng") && screen.contains("Trăng khuyết đầu tháng"));
+        assert!(screen.contains("trăng tròn sau 3 ngày"));
 
         click(&mut app, Action::Select(SolarDate::new(2026, 12, 24)));
         assert_eq!(app.selected, SolarDate::new(2026, 12, 24));
@@ -1463,7 +1470,7 @@ mod tests {
                 app.selected = date;
                 let screen = draw(&mut app, 110, height);
                 let lines: Vec<&str> = screen.lines().collect();
-                // Góc dưới trái của cột trái và góc dưới phải của khung "Chi tiết".
+                // Góc dưới trái của cột trái và góc dưới phải của khung "Chi tiết ngày".
                 let left = lines
                     .iter()
                     .rposition(|l| l.chars().take(50).any(|c| c == '╚'))
