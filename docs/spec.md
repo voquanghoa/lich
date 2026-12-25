@@ -135,7 +135,21 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
 - Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết ngày".
 - Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
-- Hàng cuối màn hình có các nút `o Tùy chọn`, `c Lịch`, `t Theme` và `q Thoát`. Ba nút đầu mở màn hình Cài đặt ở tab tương ứng.
+- Hàng cuối màn hình là footer:
+  - Bên trái là các phím của khung active: lưới `←↑↓→ Ngày   Tab Khung`; Sự kiện `↑↓ Chọn   Enter Mở   Tab Khung`; Chi tiết ngày `↑↓ Cuộn   Tab Khung`. Click vào `Tab Khung` chuyển khung active.
+  - Bên phải là các nút phím chung: `. Hôm nay`, `o Tùy chọn`, `c Lịch`, `t Theme` và `q Thoát`. `o` `c` `t` mở màn hình Cài đặt ở tab tương ứng.
+  - Khi thiếu chỗ, app bỏ các phím của khung và đặt các nút ở giữa. Khi vẫn thiếu chỗ, app bỏ khoảng trống hai bên nhãn của nút.
+
+### Khung active
+
+- Màn hình chính có 3 khung: lưới tháng, Sự kiện và Chi tiết ngày. Mỗi lần chỉ một khung active. Khung active nhận các phím riêng của khung.
+- Lưới là khung active khi app mở.
+- Khung active có viền đậm (`┏━┓┃`) màu nổi bật và tiêu đề in đậm. Các khung khác có viền đôi. Khi lưới active, hai đầu của đường kẻ bên trong lưới đổi thành `┠` `┨`, nên chỗ nối liền nét với viền.
+- `Tab` chuyển khung active theo thứ tự lưới → Sự kiện → Chi tiết ngày → lưới. `Shift+Tab` đi ngược lại. Thứ tự này giống nhau ở mọi bố cục. Mũi tên không chuyển khung.
+- `Tab` bỏ qua khung Sự kiện khi ngày được chọn không có sự kiện nào, và bỏ qua khung không có trên màn hình. Khi cửa sổ đổi cỡ và khung active không còn trên màn hình, lưới thành khung active.
+- Click vào một khung (kể cả nút hoặc ô bên trong nó) làm khung đó active. Con lăn cuộn khung dưới con trỏ và không đổi khung active.
+- `Esc` ở khung Sự kiện hoặc Chi tiết ngày đưa khung active về lưới. `Esc` ở lưới thoát app.
+- Khung Sự kiện và khung Chi tiết ngày có thanh cuộn trên viền phải khi nội dung dài hơn khung: `▲` ở trên, `▼` ở dưới, và con chạy `█` trên rãnh. Thanh cuộn có màu của viền. Ở khung Sự kiện, thanh cuộn tính theo dòng.
 
 ### Lưới tháng
 
@@ -165,6 +179,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Giờ tốt (giờ hoàng đạo), kèm chữ Hán theo tùy chọn "Hiện chữ Hán" và khung giờ, ví dụ `Tý 子 23–01`. Một giờ không bị ngắt dòng.
 - Việc nên làm và việc kiêng.
 - Nếu ngày được chọn khác hôm nay, khung hiện số ngày từ hôm nay đến ngày được chọn.
+- Khi khung active: `↑` `↓` (hoặc `k` `j`) cuộn 1 dòng, `PgUp` `PgDn` cuộn 1 trang.
 
 ### Khung Sự kiện
 
@@ -174,11 +189,12 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
   - Nhiều nhất 5 sự kiện, trong vòng 3 tháng.
   - Mỗi sự kiện hiện số ngày còn lại.
 - Danh sách chọn được. Mọi sự kiện (trong ngày và sắp tới) đều chọn được.
-- Vùng chọn:
-  - `Tab` chuyển vùng chọn giữa lưới và danh sách. Khi ngày được chọn không có sự kiện nào, `Tab` không làm gì.
-  - Khi vùng chọn ở danh sách: viền khung Sự kiện nổi bật, và sự kiện đang chọn có màu nền. `↑` `↓` chọn sự kiện. `Enter` mở Chi tiết sự kiện. `Tab` hoặc `Esc` đưa vùng chọn về lưới.
-  - Khi ngày được chọn đổi, app chọn sự kiện đầu tiên. Nếu ngày mới không có sự kiện nào, vùng chọn về lưới.
-- Chuột: click vào một sự kiện thì mở Chi tiết sự kiện ngay. Click vào một ô ngày thì vùng chọn về lưới. Con lăn trên khung Sự kiện chọn sự kiện trước hoặc sau.
+- Khi khung Sự kiện active:
+  - Sự kiện đang chọn có màu nền.
+  - `↑` `↓` (hoặc `k` `j`) chọn sự kiện. `PgUp` `PgDn` nhảy một trang (số sự kiện hiện trọn trong khung).
+  - `Enter` mở Chi tiết sự kiện.
+- Khi ngày được chọn đổi, app chọn sự kiện đầu tiên. Nếu ngày mới không có sự kiện nào và khung Sự kiện đang active, lưới thành khung active.
+- Chuột: click vào một sự kiện thì mở Chi tiết sự kiện ngay. Con lăn trên khung Sự kiện chọn sự kiện trước hoặc sau.
 
 ### Hộp Chi tiết sự kiện
 
@@ -194,24 +210,39 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - `y` hoặc mục "y Copy" của footer copy mọi trường, mỗi trường một dòng "Nhãn: nội dung". Không có nút copy cho từng trường. App copy bằng OSC 52, rồi gọi thêm `pbcopy`, `clip`, `wl-copy`, `xclip` hoặc `xsel`. Sau đó app hiện "Đã copy" trong 2 giây.
 - Footer: `↑↓ Cuộn   1-n Mở link   y Copy   Esc Đóng`, với `n` là số link (nhiều nhất 9). Với một link, mục này là `1 Mở link`. Mục này chỉ hiện khi sự kiện có link.
 - Kích thước: rộng khoảng 80% terminal, không quá 80 cột. Chiều cao bằng khoảng 130% chiều cao của nội dung, không quá 90% terminal. Nội dung dài hơn thì cuộn.
-- `Esc`, `q`, nút `[x]` hoặc click bên ngoài đóng hộp. Vùng chọn ở lại danh sách.
+- `Esc`, `q`, nút `[x]` hoặc click bên ngoài đóng hộp. Khung Sự kiện vẫn active.
 
 ### Phím
 
+Phím chung, có tác dụng ở mọi khung active:
+
 | Phím | Hành động |
 |---|---|
-| `←` `→` | ±1 ngày |
-| `↑` `↓` | ±7 ngày |
-| `Shift+↑` `Shift+↓` | Tháng trước / tháng sau |
-| `Shift+←` `Shift+→` | Năm trước / năm sau |
+| `Tab`, `Shift+Tab` | Chuyển khung active (khung sau / khung trước) |
 | `Home`, `.` | Về hôm nay |
 | `o` | Cài đặt, tab Tùy chọn |
 | `c` | Cài đặt, tab Lịch |
 | `t`, `T` | Cài đặt, tab Theme |
 | `i` | Cài đặt, tab Giới thiệu |
-| `Tab` | Chuyển vùng chọn giữa lưới và danh sách sự kiện |
-| `Enter` | Mở Chi tiết sự kiện (khi vùng chọn ở danh sách) |
-| `q`, `Esc` | Thoát, hoặc đóng màn hình Cài đặt hoặc hộp Chi tiết sự kiện. `Esc` khi vùng chọn ở danh sách đưa vùng chọn về lưới. |
+| `q`, `Ctrl+C` | Thoát |
+
+Phím riêng của khung, chỉ có tác dụng khi khung đó active:
+
+| Khung | Phím | Hành động |
+|---|---|---|
+| Lưới | `←` `→` | ±1 ngày |
+| Lưới | `↑` `↓` | ±7 ngày |
+| Lưới | `Shift+↑` `Shift+↓` | Tháng trước / tháng sau |
+| Lưới | `Shift+←` `Shift+→` | Năm trước / năm sau |
+| Lưới | `Esc` | Thoát |
+| Sự kiện | `↑` `↓`, `k` `j` | Chọn sự kiện |
+| Sự kiện | `PgUp` `PgDn` | Nhảy một trang |
+| Sự kiện | `Enter` | Mở Chi tiết sự kiện |
+| Chi tiết ngày | `↑` `↓`, `k` `j` | Cuộn 1 dòng |
+| Chi tiết ngày | `PgUp` `PgDn` | Cuộn 1 trang |
+| Sự kiện, Chi tiết ngày | `Esc` | Lưới thành khung active |
+
+Khi màn hình Cài đặt hoặc hộp Chi tiết sự kiện mở, nó nhận mọi phím. `Esc` và `q` đóng nó.
 
 - `←` `→` `↑` `↓` đi theo lịch thật. Khi ngày mới ở tháng khác, lưới chuyển sang tháng đó.
 - `Shift+mũi tên` giữ ngày trong tháng. Nếu ngày đó không có trong tháng mới, app chọn ngày cuối tháng. Ví dụ: 31/01 → 28 hoặc 29/02, và 29/02/2024 → 28/02/2025.
@@ -223,7 +254,8 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Click vào ô ngày để chọn ngày đó.
 - Cuộn lên hoặc xuống để đổi tháng. Trên khung Chi tiết ngày, con lăn cuộn khung đó. Trên khung Sự kiện, con lăn chọn sự kiện.
 - Click vào một sự kiện để mở Chi tiết sự kiện.
-- Khi con trỏ chuột nằm trên một sự kiện, các dòng của sự kiện đó hiện đảo màu, như ô ngày dưới con trỏ. Sự kiện đang chọn (khi khung Sự kiện có vùng chọn) giữ màu chọn.
+- Khi con trỏ chuột nằm trên một sự kiện, các dòng của sự kiện đó hiện đảo màu, như ô ngày dưới con trỏ. Sự kiện đang chọn (khi khung Sự kiện active) giữ màu chọn.
+- Click vào một khung làm khung đó active (xem "Khung active").
 - Màn hình Cài đặt và hộp Chi tiết sự kiện hỗ trợ chuột.
 
 ### Màn hình Cài đặt

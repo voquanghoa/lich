@@ -48,17 +48,20 @@ Trong chế độ tương tác:
 
 | Phím | Việc |
 | ---- | ---- |
-| `←` `→` `↑` `↓` | Ngày trước, ngày sau, tuần trước, tuần sau |
-| `Shift+↑` `Shift+↓` | Tháng trước, tháng sau |
-| `Shift+←` `Shift+→` | Năm trước, năm sau |
+| `Tab` / `Shift+Tab` | Chuyển khung active: lịch tháng → Sự kiện → Chi tiết ngày |
+| `←` `→` `↑` `↓` | Lịch tháng: ngày trước, ngày sau, tuần trước, tuần sau |
+| `Shift+↑` `Shift+↓` | Lịch tháng: tháng trước, tháng sau |
+| `Shift+←` `Shift+→` | Lịch tháng: năm trước, năm sau |
+| `↑` `↓` `PgUp` `PgDn` | Sự kiện: chọn sự kiện; Chi tiết ngày: cuộn |
+| `Enter` | Sự kiện: mở chi tiết sự kiện |
 | `.` hoặc `Home` | Hôm nay |
 | `o` | Cài đặt, tab Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
 | `c` | Cài đặt, tab Lịch: cấu hình lịch ICS |
 | `t` | Cài đặt, tab Theme |
 | `i` | Cài đặt, tab Giới thiệu |
-| `Tab` / `Shift+Tab` | Tab sau / tab trước (trong Cài đặt) |
-| `Tab` | Chuyển giữa lịch tháng và danh sách sự kiện; `Enter` mở chi tiết sự kiện |
-| `q` hoặc `Esc` | Đóng Cài đặt, hoặc thoát |
+| `q` hoặc `Esc` | Đóng Cài đặt, hoặc thoát. `Esc` ở Sự kiện hoặc Chi tiết ngày đưa khung active về lịch tháng |
+
+Phím mũi tên chỉ có tác dụng trong khung active. Khung active có viền đậm. Trong Cài đặt, `Tab` / `Shift+Tab` chuyển tab.
 
 Tab Phím tắt trong Cài đặt có danh sách đầy đủ của các phím.
 

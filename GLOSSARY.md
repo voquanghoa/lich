@@ -107,9 +107,9 @@ _Avoid_: khung chi tiết, Chi tiết
 Hộp hiện mọi thông tin của một sự kiện, với nút copy và link mở được.
 _Avoid_: popup sự kiện
 
-**Vùng chọn**:
-Khung đang nhận phím mũi tên trên màn hình chính: lưới tháng hoặc danh sách sự kiện.
-_Avoid_: focus
+**Khung active**:
+Khung trên màn hình chính đang nhận phím riêng của khung: lưới tháng, Sự kiện hoặc Chi tiết ngày. Mỗi lần chỉ một khung active.
+_Avoid_: focus, vùng chọn
 
 **Tab**:
 Một phần của màn hình Cài đặt. Mỗi lần chỉ một tab hiện ra.

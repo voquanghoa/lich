@@ -21,7 +21,10 @@ use ratatui::crossterm::execute;
 use ratatui::layout::{Alignment, Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
+use ratatui::widgets::{
+    Block, BorderType, Borders, Clear, Padding, Paragraph, Scrollbar, ScrollbarOrientation,
+    ScrollbarState,
+};
 
 pub use calendar_page::CalendarAction;
 use calendar_page::CalendarPage;
@@ -62,8 +65,8 @@ pub enum Action {
     ThemePick(usize),
     /// Đóng hẳn màn hình Cài đặt (bấm bên ngoài màn hình).
     CloseSettings,
-    /// `Tab` trên màn hình chính: chuyển vùng chọn giữa lưới và danh sách sự kiện.
-    ToggleFocus,
+    /// `Tab` (`1`) hoặc `Shift+Tab` (`-1`): chuyển khung active theo vòng.
+    CyclePanel(i32),
     /// Chọn sự kiện cách sự kiện đang chọn `n` bước.
     EventCursor(i32),
     /// Mở Chi tiết sự kiện của sự kiện thứ `n` trong danh sách.
@@ -86,12 +89,18 @@ pub enum Action {
     Quit,
 }
 
-/// Khung đang nhận phím mũi tên trên màn hình chính.
+/// Một khung của màn hình chính. Khung active nhận phím riêng của khung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Focus {
+pub enum Panel {
     #[default]
     Grid,
     Events,
+    Detail,
+}
+
+impl Panel {
+    /// Thứ tự của `Tab`, giống nhau ở mọi bố cục.
+    const ORDER: [Panel; 3] = [Panel::Grid, Panel::Events, Panel::Detail];
 }
 
 /// Trạng thái của chế độ tương tác.
@@ -107,8 +116,8 @@ pub struct App {
     updates: Vec<Receiver<UpdateResult>>,
     /// Khóa các lịch đang tải theo yêu cầu của người dùng (`r`, `R`).
     manual: Vec<String>,
-    /// Vùng chọn: lưới tháng hoặc danh sách sự kiện.
-    pub focus: Focus,
+    /// Khung active: lưới tháng, Sự kiện hoặc Chi tiết ngày.
+    pub active: Panel,
     /// Sự kiện đang chọn trong danh sách.
     event_cursor: usize,
     /// Dòng đầu tiên đang hiện trong khung Sự kiện.
@@ -120,6 +129,14 @@ pub struct App {
     last_opened: Option<String>,
     /// Vùng của khung Sự kiện, tính lại mỗi lần vẽ.
     events_area: Rect,
+    /// Vùng của lưới tháng, tính lại mỗi lần vẽ.
+    grid_area: Rect,
+    /// Số sự kiện của một trang (`PgUp`, `PgDn`), tính lại mỗi lần vẽ.
+    events_page: usize,
+    /// Số dòng của một trang trong Chi tiết ngày, tính lại mỗi lần vẽ.
+    detail_page: u16,
+    /// Màn hình đã được vẽ ít nhất một lần.
+    drawn: bool,
     /// Tab đang hiện của màn hình Cài đặt, nếu màn hình đang mở.
     settings: Option<Tab>,
     /// Trạng thái của tab Lịch; có khi màn hình Cài đặt đang mở.
@@ -168,9 +185,13 @@ impl App {
             cache,
             updates: Vec::new(),
             manual: Vec::new(),
-            focus: Focus::Grid,
+            active: Panel::Grid,
             event_cursor: 0,
             event_scroll: 0,
+            grid_area: Rect::default(),
+            events_page: 1,
+            detail_page: 1,
+            drawn: false,
             popup: None,
             last_copy: None,
             last_opened: None,
@@ -251,13 +272,14 @@ impl App {
             Action::Years(n) => self.select(nav::add_years(s, n)),
             Action::Today => self.select(self.opts.today),
             Action::Select(date) => {
-                self.focus = Focus::Grid;
+                self.active = Panel::Grid;
                 self.select(date);
             }
             Action::ScrollDetail(n) => {
                 let max = self.detail_lines.saturating_sub(1) as i32;
                 self.detail_scroll = (self.detail_scroll as i32 + n).clamp(0, max) as u16;
             }
+            Action::CyclePanel(n) => self.cycle_panel(n),
             Action::OpenSettings(tab) => self.open_settings(tab),
             Action::NextTab(n) => {
                 if let Some(tab) = self.settings {
@@ -278,8 +300,8 @@ impl App {
             Action::OptionToggle(index) => self.toggle_option(index),
             Action::Calendar(action) => self.apply_calendar(action),
             Action::Close if self.popup.is_some() => self.popup = None,
-            Action::Close if self.settings.is_none() && self.focus == Focus::Events => {
-                self.focus = Focus::Grid;
+            Action::Close if self.settings.is_none() && self.active != Panel::Grid => {
+                self.active = Panel::Grid;
             }
             Action::Close => match self.settings {
                 // Trong tab Lịch, `Esc` đóng form hoặc câu hỏi xác nhận trước.
@@ -291,16 +313,10 @@ impl App {
                 None => self.quit = true,
             },
             Action::CloseSettings => self.close_settings(),
-            Action::ToggleFocus => {
-                self.focus = match self.focus {
-                    Focus::Grid if self.event_count() > 0 => Focus::Events,
-                    _ => Focus::Grid,
-                };
-            }
             Action::EventCursor(n) => {
                 let count = self.event_count();
                 if count > 0 {
-                    self.focus = Focus::Events;
+                    self.active = Panel::Events;
                     self.event_cursor =
                         (self.event_cursor as i64 + n as i64).clamp(0, count as i64 - 1) as usize;
                 }
@@ -341,10 +357,33 @@ impl App {
             self.detail_scroll = 0;
             self.event_cursor = 0;
             self.event_scroll = 0;
-            if self.event_count() == 0 {
-                self.focus = Focus::Grid;
+            if self.active == Panel::Events && self.event_count() == 0 {
+                self.active = Panel::Grid;
             }
         }
+    }
+
+    /// Khung `panel` có trên màn hình và nhận được khung active không.
+    /// Trước lần vẽ đầu tiên, app coi mọi khung là có trên màn hình.
+    fn shown(&self, panel: Panel) -> bool {
+        match panel {
+            Panel::Grid => true,
+            Panel::Events => {
+                self.event_count() > 0 && (!self.drawn || self.events_area != Rect::default())
+            }
+            Panel::Detail => !self.drawn || self.detail_area != Rect::default(),
+        }
+    }
+
+    /// Chuyển khung active `n` bước theo thứ tự của `Tab`, bỏ qua khung không nhận được.
+    fn cycle_panel(&mut self, n: i32) {
+        let panels: Vec<Panel> = Panel::ORDER
+            .into_iter()
+            .filter(|&p| self.shown(p))
+            .collect();
+        let at = panels.iter().position(|&p| p == self.active).unwrap_or(0);
+        let next = (at as i32 + n).rem_euclid(panels.len() as i32) as usize;
+        self.active = panels[next];
     }
 
     /// Số sự kiện chọn được trong khung Sự kiện.
@@ -360,7 +399,7 @@ impl App {
         };
         let popup = EventPopup::new(entry, self.opts.today);
         self.popup = Some(popup);
-        self.focus = Focus::Events;
+        self.active = Panel::Events;
         self.event_cursor = index;
     }
 
@@ -377,7 +416,6 @@ impl App {
 
     /// Hành động của một phím.
     pub fn key_action(&self, key: KeyEvent) -> Option<Action> {
-        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
@@ -388,18 +426,17 @@ impl App {
         if let Some(tab) = self.settings {
             return self.settings_key(tab, key);
         }
-        if self.focus == Focus::Events {
-            match key.code {
-                KeyCode::Up | KeyCode::Char('k') => return Some(Action::EventCursor(-1)),
-                KeyCode::Down | KeyCode::Char('j') => return Some(Action::EventCursor(1)),
-                KeyCode::Enter => return Some(Action::OpenEvent(self.event_cursor)),
-                KeyCode::Tab | KeyCode::BackTab => return Some(Action::ToggleFocus),
-                KeyCode::Esc => return Some(Action::Close),
-                // Mũi tên trái phải không có việc trong danh sách.
-                KeyCode::Left | KeyCode::Right => return None,
-                _ => {}
-            }
-        }
+        let own = match self.active {
+            Panel::Grid => self.grid_key(key),
+            Panel::Events => self.events_key(key),
+            Panel::Detail => self.detail_key(key),
+        };
+        own.or_else(|| global_key(key))
+    }
+
+    /// Phím riêng của lưới tháng.
+    fn grid_key(&self, key: KeyEvent) -> Option<Action> {
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         Some(match key.code {
             KeyCode::Left if shift => Action::Years(-1),
             KeyCode::Right if shift => Action::Years(1),
@@ -409,10 +446,33 @@ impl App {
             KeyCode::Right => Action::Days(1),
             KeyCode::Up => Action::Days(-7),
             KeyCode::Down => Action::Days(7),
-            KeyCode::Home | KeyCode::Char('.') => Action::Today,
-            KeyCode::Tab | KeyCode::BackTab => Action::ToggleFocus,
-            KeyCode::Char(c) if let Some(tab) = Tab::from_key(c) => Action::OpenSettings(tab),
-            KeyCode::Char('q') => Action::Quit,
+            KeyCode::Esc => Action::Close,
+            _ => return None,
+        })
+    }
+
+    /// Phím riêng của khung Sự kiện.
+    fn events_key(&self, key: KeyEvent) -> Option<Action> {
+        let page = self.events_page.max(1) as i32;
+        Some(match key.code {
+            KeyCode::Up | KeyCode::Char('k') => Action::EventCursor(-1),
+            KeyCode::Down | KeyCode::Char('j') => Action::EventCursor(1),
+            KeyCode::PageUp => Action::EventCursor(-page),
+            KeyCode::PageDown => Action::EventCursor(page),
+            KeyCode::Enter => Action::OpenEvent(self.event_cursor),
+            KeyCode::Esc => Action::Close,
+            _ => return None,
+        })
+    }
+
+    /// Phím riêng của khung Chi tiết ngày.
+    fn detail_key(&self, key: KeyEvent) -> Option<Action> {
+        let page = self.detail_page.max(1) as i32;
+        Some(match key.code {
+            KeyCode::Up | KeyCode::Char('k') => Action::ScrollDetail(-1),
+            KeyCode::Down | KeyCode::Char('j') => Action::ScrollDetail(1),
+            KeyCode::PageUp => Action::ScrollDetail(-page),
+            KeyCode::PageDown => Action::ScrollDetail(page),
             KeyCode::Esc => Action::Close,
             _ => return None,
         })
@@ -461,6 +521,29 @@ impl App {
         }
     }
 
+    /// Xử lý một sự kiện chuột (không gồm di chuột). Trên màn hình chính, click
+    /// vào một khung làm khung đó active, rồi app làm việc của chỗ được click.
+    pub fn mouse(&mut self, mouse: MouseEvent) {
+        let pos = Position::new(mouse.column, mouse.row);
+        let main_screen = self.popup.is_none() && self.settings.is_none();
+        if main_screen && mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+            let panel = [
+                (self.grid_area, Panel::Grid),
+                (self.events_area, Panel::Events),
+                (self.detail_area, Panel::Detail),
+            ]
+            .into_iter()
+            .find(|(area, _)| area.contains(pos))
+            .map(|(_, panel)| panel);
+            if let Some(panel) = panel.filter(|&p| self.shown(p)) {
+                self.active = panel;
+            }
+        }
+        if let Some(action) = self.mouse_action(mouse) {
+            self.apply(action);
+        }
+    }
+
     /// Vùng bấm trên cùng tại `pos`.
     fn hit(&self, pos: Position) -> Option<Action> {
         self.hits
@@ -473,6 +556,18 @@ impl App {
     fn hovered(&self, rect: Rect) -> bool {
         self.hover.is_some_and(|p| rect.contains(p))
     }
+}
+
+/// Phím chung của màn hình chính: có tác dụng ở mọi khung active.
+fn global_key(key: KeyEvent) -> Option<Action> {
+    Some(match key.code {
+        KeyCode::Tab => Action::CyclePanel(1),
+        KeyCode::BackTab => Action::CyclePanel(-1),
+        KeyCode::Home | KeyCode::Char('.') => Action::Today,
+        KeyCode::Char(c) if let Some(tab) = Tab::from_key(c) => Action::OpenSettings(tab),
+        KeyCode::Char('q') => Action::Quit,
+        _ => return None,
+    })
 }
 
 /// Chạy chế độ tương tác cho đến khi người dùng thoát.
@@ -496,8 +591,8 @@ pub fn run(app: &mut App) -> io::Result<()> {
                 Event::Mouse(mouse) => {
                     if mouse.kind == MouseEventKind::Moved {
                         app.hover = Some(Position::new(mouse.column, mouse.row));
-                    } else if let Some(action) = app.mouse_action(mouse) {
-                        app.apply(action);
+                    } else {
+                        app.mouse(mouse);
                     }
                 }
                 _ => {}
@@ -560,6 +655,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.hits.clear();
     app.detail_area = Rect::default();
     app.events_area = Rect::default();
+    app.grid_area = Rect::default();
     app.dialog = None;
     let st = Styles::new(app.theme(), app.opts.truecolor);
     let area = frame.area();
@@ -637,6 +733,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
+    // Khung active không còn trên màn hình (cửa sổ đổi cỡ): lưới thành khung active.
+    app.drawn = true;
+    if !app.shown(app.active) {
+        app.active = Panel::Grid;
+    }
     render_footer(frame, app, &st, footer);
 
     if app.settings.is_some() {
@@ -679,16 +780,69 @@ fn render_button_row(
     }
 }
 
-/// Hàng nút ở cuối màn hình: ba tab của Cài đặt và thoát.
+/// Footer của màn hình chính: phím của khung active ở bên trái, các nút phím
+/// chung ở bên phải. Khi thiếu chỗ, app bỏ phần phím của khung và đặt các nút ở giữa.
 fn render_footer(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let items = [
+        (" . Hôm nay ", Action::Today),
         (" o Tùy chọn ", Action::OpenSettings(Tab::Options)),
         (" c Lịch ", Action::OpenSettings(Tab::Calendars)),
         (" t Theme ", Action::OpenSettings(Tab::Theme)),
         (" q Thoát ", Action::Quit),
     ]
     .map(|(label, action)| (label.to_string(), action, false));
-    render_button_row(frame, app, st, area, &items);
+    let hints = panel_keys(app.active);
+    let hints_width: u16 = hints
+        .iter()
+        .map(|(key, what, _)| (key.chars().count() + 1 + what.chars().count()) as u16 + 3)
+        .sum();
+    let buttons_width = items
+        .iter()
+        .map(|(label, _, _)| label.chars().count() as u16 + 1)
+        .sum::<u16>()
+        .saturating_sub(1);
+    if hints_width + buttons_width + 2 > area.width {
+        // Cửa sổ hẹp: bỏ phím của khung, và bỏ khoảng trống hai bên nhãn nếu cần.
+        let items = if buttons_width > area.width {
+            items.map(|(label, action, on)| (label.trim().to_string(), action, on))
+        } else {
+            items
+        };
+        render_button_row(frame, app, st, area, &items);
+        return;
+    }
+    let mut x = area.x + 1;
+    for (key, what, action) in hints {
+        let width = (key.chars().count() + 1 + what.chars().count()) as u16;
+        let rect = Rect::new(x, area.y, width, 1);
+        let (key_style, text_style) = if action.is_some() && app.hovered(rect) {
+            (st.button_hover, st.button_hover)
+        } else {
+            (st.special.add_modifier(Modifier::BOLD), st.hint)
+        };
+        let line = Line::from(vec![
+            Span::styled(key, key_style),
+            Span::styled(format!(" {what}"), text_style),
+        ]);
+        frame.render_widget(Paragraph::new(line), rect);
+        if let Some(action) = action {
+            app.hits.push((rect, action));
+        }
+        x += width + 3;
+    }
+    let right = Rect::new(area.right() - buttons_width - 1, area.y, buttons_width, 1);
+    render_button_row(frame, app, st, right, &items);
+}
+
+/// Phím riêng của khung `panel`, cho footer.
+fn panel_keys(panel: Panel) -> Vec<(&'static str, &'static str, Option<Action>)> {
+    let mut keys = match panel {
+        Panel::Grid => vec![("←↑↓→", "Ngày", None)],
+        Panel::Events => vec![("↑↓", "Chọn", None), ("Enter", "Mở", None)],
+        Panel::Detail => vec![("↑↓", "Cuộn", None)],
+    };
+    keys.push(("Tab", "Khung", Some(Action::CyclePanel(1))));
+    keys
 }
 
 /// Hàng điều hướng ở đầu khung lịch tháng: « ‹ Tháng 12/2026 › » và Hôm nay.
@@ -805,11 +959,36 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let week_height = |week: u16| per_week + u16::from(week < extra);
     let width = xs[7] - area.x + 1;
     let x0 = area.x;
+    app.grid_area = Rect::new(x0, area.y, width, area.height);
+    // Viền ngoài là đường đôi, hoặc đường đậm có màu nổi bật khi lưới active.
+    // Đường kẻ bên trong là đường đơn.
+    let active = app.active == Panel::Grid;
+    let edge = if active { st.special } else { st.border };
+    let heavy = |c: char| match c {
+        _ if !active => c,
+        '╔' => '┏',
+        '╗' => '┓',
+        '╚' => '┗',
+        '╝' => '┛',
+        '═' => '━',
+        '║' => '┃',
+        '╟' => '┠',
+        '╢' => '┨',
+        '╧' => '┷',
+        _ => c,
+    };
     let buf = frame.buffer_mut();
     let mut y = area.y;
-    // Viền ngoài là đường đôi, đường kẻ bên trong là đường đơn.
+    // Viền trên và viền dưới có màu của viền ngoài. Ở đường kẻ bên trong, chỉ
+    // hai đầu nối với viền ngoài có màu đó.
     let mut rule = |y: u16, l: char, f: char, m: char, r: char| {
-        buf.set_string(x0, y, grid_rule(l, f, m, r, &widths), st.border);
+        let outer = l != '╟';
+        let line = grid_rule(heavy(l), heavy(f), heavy(m), heavy(r), &widths);
+        buf.set_string(x0, y, &line, if outer { edge } else { st.border });
+        if !outer {
+            buf.set_string(x0, y, heavy(l).to_string(), edge);
+            buf.set_string(x0 + width - 1, y, heavy(r).to_string(), edge);
+        }
     };
 
     // Viền trên và hàng điều hướng (không chia cột).
@@ -846,20 +1025,29 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     rule(bottom, '╚', '═', '╧', '╝');
     // Đường kẻ dọc.
     let buf = frame.buffer_mut();
+    let side = heavy('║').to_string();
     if let Some(x) = title_at {
-        buf.set_string(x, area.y, name, st.title);
+        let title = if active {
+            st.title.add_modifier(Modifier::BOLD)
+        } else {
+            st.title
+        };
+        buf.set_string(x, area.y, name, title);
     }
     for row in framed_rows {
-        buf.set_string(x0, row, "║", st.border);
-        buf.set_string(x0 + width - 1, row, "║", st.border);
+        buf.set_string(x0, row, &side, edge);
+        buf.set_string(x0 + width - 1, row, &side, edge);
     }
     for row in header_y..bottom {
         if rules.contains(&row) {
             continue;
         }
         for col in 0..=7u16 {
-            let line = if col == 0 || col == 7 { "║" } else { "│" };
-            buf.set_string(xs[col as usize], row, line, st.border);
+            if col == 0 || col == 7 {
+                buf.set_string(xs[col as usize], row, &side, edge);
+            } else {
+                buf.set_string(xs[col as usize], row, "│", st.border);
+            }
         }
     }
     render_nav(frame, app, st, Rect::new(x0 + 1, nav_y, width - 2, 1));
@@ -967,19 +1155,14 @@ fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, da
     app.hits.push((cell, Action::Select(date)));
 }
 
-/// Khung "Sự kiện": danh sách chọn được. Khi vùng chọn ở đây, viền nổi bật và
-/// sự kiện đang chọn có màu nền. Danh sách cuộn để sự kiện đang chọn luôn hiện ra.
+/// Khung "Sự kiện": danh sách chọn được. Khi khung này active, sự kiện đang chọn
+/// có màu nền. Danh sách cuộn để sự kiện đang chọn luôn hiện ra.
 fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     if area.height < 3 {
         return;
     }
-    let focused = app.focus == Focus::Events;
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Double)
-        .border_style(if focused { st.special } else { st.border })
-        .title(Span::styled(" Sự kiện ", st.title))
-        .padding(Padding::new(1, 1, 1, 0));
+    let focused = app.active == Panel::Events;
+    let block = panel_block(st, " Sự kiện ", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     app.events_area = area;
@@ -1028,7 +1211,68 @@ fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
             *line = std::mem::take(line).patch_style(Modifier::REVERSED);
         }
     }
+    // Số sự kiện hiện trọn trong khung: một trang của PgUp, PgDn.
+    app.events_page = rows
+        .iter()
+        .filter(|&&(first, count)| first >= scroll && first + count <= scroll + visible)
+        .count()
+        .max(1);
+    let total = lines.len();
     frame.render_widget(Paragraph::new(lines).scroll((app.event_scroll, 0)), inner);
+    render_scrollbar(frame, st, area, focused, total, visible, scroll);
+}
+
+/// Khung có viền: viền đậm, màu nổi bật và tiêu đề in đậm khi khung active;
+/// viền đôi khi không.
+fn panel_block<'a>(st: &Styles, title: &'a str, active: bool) -> Block<'a> {
+    let (border_type, border, title_style) = if active {
+        (
+            BorderType::Thick,
+            st.special,
+            st.title.add_modifier(Modifier::BOLD),
+        )
+    } else {
+        (BorderType::Double, st.border, st.title)
+    };
+    Block::new()
+        .borders(Borders::ALL)
+        .border_type(border_type)
+        .border_style(border)
+        .title(Span::styled(title, title_style))
+        .padding(Padding::new(1, 1, 1, 0))
+}
+
+/// Thanh cuộn trên viền phải của khung `area`, khi `total` dòng dài hơn
+/// `visible` dòng đang hiện. `scroll` là dòng đầu tiên đang hiện.
+fn render_scrollbar(
+    frame: &mut Frame,
+    st: &Styles,
+    area: Rect,
+    active: bool,
+    total: usize,
+    visible: usize,
+    scroll: usize,
+) {
+    if total <= visible || area.height < 4 {
+        return;
+    }
+    let (track, style) = if active {
+        ("┃", st.special)
+    } else {
+        ("║", st.border)
+    };
+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(Some("▲"))
+        .end_symbol(Some("▼"))
+        .track_symbol(Some(track))
+        .thumb_symbol("█")
+        .style(style);
+    // Thanh cuộn chiếm viền phải, trừ hai góc.
+    let bar = Rect::new(area.x, area.y + 1, area.width, area.height - 2);
+    let mut state = ScrollbarState::new(total - visible + 1)
+        .viewport_content_length(visible)
+        .position(scroll);
+    frame.render_stateful_widget(scrollbar, bar, &mut state);
 }
 
 /// Khung "Chi tiết ngày", cuộn được.
@@ -1036,14 +1280,12 @@ fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     if area.height < 3 {
         return;
     }
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Double)
-        .border_style(st.border)
-        .title(Span::styled(" Chi tiết ngày ", st.title))
-        .padding(Padding::new(1, 1, 1, 0));
+    let active = app.active == Panel::Detail;
+    let block = panel_block(st, " Chi tiết ngày ", active);
     let inner = block.inner(area);
     let lines = detail::almanac_lines(app, st, inner.width as usize);
+    let total = lines.len();
+    app.detail_page = inner.height.saturating_sub(1).max(1);
     app.detail_lines = (lines.len() as u16)
         .saturating_sub(inner.height)
         .saturating_add(1);
@@ -1055,6 +1297,8 @@ fn render_detail(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
             .scroll((app.detail_scroll, 0)),
         area,
     );
+    let (visible, scroll) = (inner.height as usize, app.detail_scroll as usize);
+    render_scrollbar(frame, st, area, active, total, visible, scroll);
 }
 
 /// Một hình chữ nhật cỡ `width`×`height` ở giữa `area`.
@@ -1157,8 +1401,8 @@ mod tests {
             row: rect.y,
             modifiers: KeyModifiers::NONE,
         };
-        let action = app.mouse_action(event).unwrap();
-        app.apply(action);
+        assert!(app.mouse_action(event).is_some());
+        app.mouse(event);
     }
 
     #[test]
@@ -1401,11 +1645,11 @@ mod tests {
     }
 
     #[test]
-    fn footer_has_four_buttons() {
+    fn footer_has_the_common_buttons() {
         let mut app = app();
         let screen = draw(&mut app, MIN_WIDTH, MIN_HEIGHT);
         let footer = screen.lines().nth(MIN_HEIGHT as usize - 2).unwrap();
-        for label in ["c Lịch", "o Tùy chọn", "t Theme", "q Thoát"] {
+        for label in [". Hôm nay", "c Lịch", "o Tùy chọn", "t Theme", "q Thoát"] {
             assert!(footer.contains(label), "{footer}");
         }
         assert!(footer.find("Tùy chọn").unwrap() < footer.find("Lịch").unwrap());
@@ -1417,7 +1661,8 @@ mod tests {
         let mut app = app();
         // Đủ cao để khung Chi tiết ngày (dưới lưới) hiện hết.
         let screen = draw(&mut app, 120, 60);
-        assert!(screen.contains("╔ Lịch âm dương ═"));
+        // Lưới là khung active: viền đậm. Chi tiết ngày giữ viền đôi.
+        assert!(screen.contains("┏ Lịch âm dương ━"));
         assert!(screen.contains("Tháng 12/2026"));
         assert!(screen.contains(" Hôm nay "));
         assert!(screen.contains("╔ Chi tiết ngày ═"));
@@ -1509,13 +1754,13 @@ END:VCALENDAR\r\n",
     }
 
     #[test]
-    fn tab_moves_focus_to_the_event_list() {
+    fn tab_makes_the_event_list_active() {
         let none = KeyModifiers::NONE;
         let mut app = app_with_events();
         // Hai sự kiện trong ngày và một sự kiện sắp tới.
         assert_eq!(app.event_count(), 3);
         press(&mut app, KeyCode::Tab, none);
-        assert_eq!(app.focus, Focus::Events);
+        assert_eq!(app.active, Panel::Events);
         // Mũi tên lên xuống chọn sự kiện, không đổi ngày.
         press(&mut app, KeyCode::Down, none);
         press(&mut app, KeyCode::Down, none);
@@ -1524,14 +1769,14 @@ END:VCALENDAR\r\n",
         assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
         press(&mut app, KeyCode::Left, none);
         assert_eq!(app.selected, SolarDate::new(2026, 12, 21));
-        // Enter mở Chi tiết sự kiện; Esc đóng hộp, rồi đưa vùng chọn về lưới, rồi thoát.
+        // Enter mở Chi tiết sự kiện; Esc đóng hộp, rồi đưa khung active về lưới, rồi thoát.
         press(&mut app, KeyCode::Enter, none);
         let screen = draw(&mut app, 120, 40);
         assert!(screen.contains("Chi tiết sự kiện") && screen.contains("Đêm Giáng sinh"));
         press(&mut app, KeyCode::Esc, none);
-        assert!(app.popup.is_none() && app.focus == Focus::Events);
+        assert!(app.popup.is_none() && app.active == Panel::Events);
         press(&mut app, KeyCode::Esc, none);
-        assert!(app.focus == Focus::Grid && !app.quit);
+        assert!(app.active == Panel::Grid && !app.quit);
         press(&mut app, KeyCode::Esc, none);
         assert!(app.quit);
     }
@@ -1546,11 +1791,11 @@ END:VCALENDAR\r\n",
         // Ngày 22/12 chỉ có sự kiện sắp tới.
         app.apply(Action::Days(1));
         assert_eq!(app.event_cursor, 0);
-        // Một ngày không có sự kiện nào: vùng chọn về lưới, và Tab không làm gì.
+        // Một ngày không có sự kiện nào: khung active về lưới, và Tab bỏ qua khung Sự kiện.
         app.apply(Action::Years(1));
-        assert_eq!(app.focus, Focus::Grid);
+        assert_eq!(app.active, Panel::Grid);
         press(&mut app, KeyCode::Tab, none);
-        assert_eq!(app.focus, Focus::Grid);
+        assert_eq!(app.active, Panel::Detail);
     }
 
     #[test]
@@ -1559,17 +1804,156 @@ END:VCALENDAR\r\n",
         let screen = draw(&mut app, 120, 40);
         assert!(screen.contains("Họp nhóm") && screen.contains("Ngày hội"));
         click(&mut app, Action::OpenEvent(1));
-        assert!(app.popup.is_some() && app.focus == Focus::Events);
+        assert!(app.popup.is_some() && app.active == Panel::Events);
         assert_eq!(app.event_cursor, 1);
         // Bấm bên ngoài hộp thì đóng hộp.
         draw(&mut app, 120, 40);
         click_at(&mut app, 0, 0);
         assert!(app.popup.is_none());
-        // Bấm vào một ô ngày: vùng chọn về lưới.
+        // Bấm vào một ô ngày: lưới thành khung active.
         draw(&mut app, 120, 40);
         click(&mut app, Action::Select(SolarDate::new(2026, 12, 24)));
-        assert_eq!(app.focus, Focus::Grid);
+        assert_eq!(app.active, Panel::Grid);
         assert_eq!(app.selected, SolarDate::new(2026, 12, 24));
+    }
+
+    #[test]
+    fn tab_cycles_through_the_panels() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_events();
+        draw(&mut app, 120, 40);
+        assert_eq!(app.active, Panel::Grid);
+        for want in [Panel::Events, Panel::Detail, Panel::Grid] {
+            press(&mut app, KeyCode::Tab, none);
+            assert_eq!(app.active, want);
+        }
+        for want in [Panel::Detail, Panel::Events, Panel::Grid] {
+            press(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT);
+            assert_eq!(app.active, want);
+        }
+        // Khung không có trên màn hình thì Tab bỏ qua: ở 120×25, Chi tiết ngày không vừa.
+        draw(&mut app, 120, 25);
+        assert!(app.detail_area == Rect::default());
+        press(&mut app, KeyCode::Tab, none);
+        press(&mut app, KeyCode::Tab, none);
+        assert_eq!(app.active, Panel::Grid);
+    }
+
+    #[test]
+    fn keys_act_on_the_active_panel_only() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_events();
+        draw(&mut app, 120, 40);
+        app.active = Panel::Detail;
+        let day = app.selected;
+        // Mũi tên không đổi ngày; chúng cuộn Chi tiết ngày.
+        press(&mut app, KeyCode::Left, none);
+        press(&mut app, KeyCode::Down, none);
+        press(&mut app, KeyCode::Char('j'), none);
+        assert_eq!((app.selected, app.detail_scroll), (day, 2));
+        press(&mut app, KeyCode::Char('k'), none);
+        assert_eq!(app.detail_scroll, 1);
+        press(&mut app, KeyCode::PageDown, none);
+        assert_eq!(app.detail_scroll, 1 + app.detail_page);
+        press(&mut app, KeyCode::PageUp, none);
+        press(&mut app, KeyCode::PageUp, none);
+        assert_eq!(app.detail_scroll, 0);
+        // Enter chỉ có tác dụng ở khung Sự kiện.
+        press(&mut app, KeyCode::Enter, none);
+        assert!(app.popup.is_none());
+        // Phím chung có tác dụng ở mọi khung.
+        app.apply(Action::Days(3));
+        press(&mut app, KeyCode::Char('.'), none);
+        assert_eq!(app.selected, app.opts.today);
+        assert_eq!(app.active, Panel::Detail);
+        // Esc đưa khung active về lưới, rồi thoát.
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.active == Panel::Grid && !app.quit);
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn page_keys_move_through_the_event_list() {
+        let none = KeyModifiers::NONE;
+        let mut app = app_with_events();
+        draw(&mut app, 120, 40);
+        press(&mut app, KeyCode::Tab, none);
+        press(&mut app, KeyCode::PageDown, none);
+        assert_eq!(app.event_cursor, 2);
+        press(&mut app, KeyCode::PageUp, none);
+        assert_eq!(app.event_cursor, 0);
+    }
+
+    #[test]
+    fn a_click_makes_its_panel_active() {
+        let mut app = app_with_events();
+        draw(&mut app, 120, 40);
+        let detail = app.detail_area;
+        click_at(&mut app, detail.x + 3, detail.y + 2);
+        assert_eq!(app.active, Panel::Detail);
+        // Nút điều hướng ở trong lưới: lưới thành khung active, và tháng đổi.
+        draw(&mut app, 120, 40);
+        click(&mut app, Action::Months(1));
+        assert_eq!(app.active, Panel::Grid);
+        assert_eq!(app.selected.month, 1);
+        // Click vào "Tab Khung" ở footer chuyển khung.
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains("←↑↓→ Ngày   Tab Khung"));
+        click(&mut app, Action::CyclePanel(1));
+        assert_eq!(
+            app.active,
+            Panel::Detail,
+            "tháng 1/2027 không có sự kiện hôm nay"
+        );
+    }
+
+    #[test]
+    fn active_panel_has_a_heavy_border_and_its_own_footer() {
+        let mut app = app_with_events();
+        app.active = Panel::Events;
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains("┏ Sự kiện ━") && screen.contains("╔ Lịch âm dương ═"));
+        assert!(screen.contains("╔ Chi tiết ngày ═"));
+        assert!(screen.contains("↑↓ Chọn   Enter Mở   Tab Khung"));
+        assert!(screen.contains(". Hôm nay"));
+        app.active = Panel::Detail;
+        let screen = draw(&mut app, 120, 40);
+        assert!(screen.contains("┏ Chi tiết ngày ━") && screen.contains("↑↓ Cuộn   Tab Khung"));
+    }
+
+    #[test]
+    fn scrollbar_shows_only_when_the_text_overflows() {
+        let mut app = app_with_events();
+        let column = |screen: &str, x: usize| -> String {
+            screen
+                .lines()
+                .map(|l| l.chars().nth(x).unwrap_or(' '))
+                .collect()
+        };
+        // 120×36: Chi tiết ngày dài hơn khung; Sự kiện vừa khung.
+        let screen = draw(&mut app, 120, 36);
+        let (detail, events) = (app.detail_area, app.events_area);
+        let right = column(&screen, (detail.x + detail.width - 1) as usize);
+        assert!(
+            right.contains('▲') && right.contains('█') && right.contains('▼'),
+            "{right}"
+        );
+        let thumb = right.find('█').unwrap();
+        assert!(
+            thumb < right.len() / 2 + detail.y as usize,
+            "con chạy ở đầu: {right}"
+        );
+        let side = column(&screen, (events.x + events.width - 1) as usize);
+        assert!(!side.contains('▲') && !side.contains('█'), "{side}");
+        // Cuộn đến cuối: con chạy chạm ▼.
+        app.apply(Action::ScrollDetail(1000));
+        let screen = draw(&mut app, 120, 36);
+        let right: Vec<char> = column(&screen, (detail.x + detail.width - 1) as usize)
+            .chars()
+            .collect();
+        let end = right.iter().position(|&c| c == '▼').unwrap();
+        assert_eq!(right[end - 1], '█', "{right:?}");
     }
 
     #[test]
@@ -1591,8 +1975,8 @@ END:VCALENDAR\r\n",
         assert!(!reversed(&mut app));
         app.hover = Some(Position::new(rect.x + 2, rect.y));
         assert!(reversed(&mut app));
-        // Sự kiện đang chọn (khi khung Sự kiện có vùng chọn) giữ màu chọn.
-        app.focus = Focus::Events;
+        // Sự kiện đang chọn (khi khung Sự kiện active) giữ màu chọn.
+        app.active = Panel::Events;
         app.event_cursor = 1;
         assert!(!reversed(&mut app));
     }
@@ -1866,6 +2250,12 @@ END:VCALENDAR\r\n",
                 app.apply(Action::OpenSettings(tab));
             }
         }
+        // ACTIVE=e|d: khung Sự kiện hoặc Chi tiết ngày là khung active.
+        match std::env::var("ACTIVE").as_deref() {
+            Ok("e") => app.active = Panel::Events,
+            Ok("d") => app.active = Panel::Detail,
+            _ => {}
+        }
         let w: u16 = std::env::var("W")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -1907,7 +2297,7 @@ END:VCALENDAR\r\n",
                 // Góc dưới trái của cột trái và góc dưới phải của khung "Chi tiết ngày".
                 let left = lines
                     .iter()
-                    .rposition(|l| l.chars().take(50).any(|c| c == '╚'))
+                    .rposition(|l| l.chars().take(50).any(|c| c == '╚' || c == '┗'))
                     .unwrap();
                 let right = lines
                     .iter()
@@ -1930,13 +2320,13 @@ END:VCALENDAR\r\n",
                 let top = lines.iter().find(|l| l.contains("Lịch âm dương")).unwrap();
                 let inside: String = top.chars().skip(1).take(width as usize - 2).collect();
                 assert!(
-                    inside.starts_with('╔') && inside.ends_with('╗'),
+                    inside.starts_with('┏') && inside.ends_with('┓'),
                     "rộng {width}, cao {height}\n{screen}"
                 );
                 // Khung cuối cùng (bảng hoặc chi tiết) chạm đáy, ngay trên hàng nút.
                 let last_box = lines[height as usize - 3];
                 assert!(
-                    last_box.chars().nth(1) == Some('╚'),
+                    matches!(last_box.chars().nth(1), Some('╚' | '┗')),
                     "rộng {width}, cao {height}\n{screen}"
                 );
             }
@@ -1950,9 +2340,7 @@ END:VCALENDAR\r\n",
             row,
             modifiers: KeyModifiers::NONE,
         };
-        if let Some(action) = app.mouse_action(event) {
-            app.apply(action);
-        }
+        app.mouse(event);
     }
 
     fn dialog_is_open(app: &App) -> bool {
