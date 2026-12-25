@@ -1,6 +1,6 @@
 # Phát hành lich
 
-Chưa có bản phát hành nào. File này mô tả cách phát hành và những việc cần làm trước bản đầu tiên.
+File này mô tả cách phát hành và những việc cần làm trước bản đầu tiên.
 
 ## Cách phát hành
 
@@ -25,7 +25,6 @@ Chưa phát hành lên crates.io: tên crate `lich` đã có người khác dùn
 
 ## Trước bản đầu tiên
 
-- [ ] Xóa ghi chú "chạy được từ bản release đầu tiên" trong mục Cài đặt của `README.md`.
 - [ ] Repository là public. GitHub Release của repository private không tải được nếu không đăng nhập, nên Homebrew và các file cài đều thất bại.
 - [ ] Secret `HOMEBREW_TAP_TOKEN` có trong repository: một token chỉ có quyền ghi vào `voquanghoa/homebrew-tap`.
 - [ ] Lịch có sẵn trong `src/builtin_calendars.json` là các file ICS thật của dự án. Lịch "Thiên văn" vẫn là lịch Google dùng để test.
