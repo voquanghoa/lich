@@ -286,6 +286,7 @@ Khi màn hình Cài đặt hoặc hộp Chi tiết sự kiện mở, nó nhận 
   - Form thêm lịch có footer riêng: `Enter Lưu`, `Tab Trường sau`, `Esc Đóng form`. Câu hỏi xác nhận xóa có `y Xóa` và `Esc Hủy`.
   - Footer xuống dòng khi thiếu chỗ. Click vào một mục của footer có cùng tác dụng như phím đó.
 - Mọi tab dùng cùng một kích thước: khoảng 80% terminal, không lớn hơn 90×30. Nội dung dài hơn khung thì cuộn.
+- Phím tắt không phân biệt hoa thường, để Caps Lock không làm mất phím tắt. Ngoại lệ: tab Lịch phân biệt `r` và `R`. Form thêm lịch giữ nguyên chữ người dùng gõ.
 - Phím tắt trên màn hình chính: `o` (Tùy chọn), `c` (Lịch), `t` (Theme), `i` (Giới thiệu). Tab Phím tắt không có phím tắt.
 - Trong màn hình Cài đặt:
   - `o` `c` `t` `i` nhảy đến tab tương ứng. Phím của tab đang hiện không làm gì.
@@ -322,6 +323,7 @@ Khi màn hình Cài đặt hoặc hộp Chi tiết sự kiện mở, nó nhận 
 - Hiện chữ Hán: bật hoặc tắt. Flag `--no-cjk` vẫn tắt chữ Hán cho một lần chạy.
 - Tự cập nhật lịch: bật hoặc tắt.
 - Hiện ngày ngoài tháng: bật hoặc tắt (mặc định tắt). `config.toml` lưu là `show_outside_days`.
+- `↑` `↓` chọn dòng. `Space`, `Enter` hoặc click đổi giá trị. `←` `→` không làm gì, để mũi tên không đổi giao diện phía dưới.
 - App áp dụng thay đổi ngay và lưu vào `config.toml`.
 
 ### Tab Phím tắt
