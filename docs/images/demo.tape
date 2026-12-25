@@ -1,4 +1,6 @@
-# Tạo lại ảnh: xem mục "Phát triển" trong README.md.
+# Tạo lại ảnh (cần VHS và mạng), từ thư mục gốc của repo:
+#   cargo build --release && vhs docs/images/demo.tape
+# Ảnh dùng ngày hôm nay và một thư mục cấu hình tạm.
 Output docs/images/demo.gif
 
 Set Shell bash
