@@ -8,7 +8,7 @@ use crate::almanac::{self, DayInfo, Rating};
 use crate::calendars::Calendars;
 use crate::colour::Colour;
 use crate::ics::Occurrence;
-use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
+use crate::lunar::{MAX_YEAR, MIN_YEAR, SolarDate, days_in_month, solar_to_lunar};
 use crate::theme::{Pair, Theme};
 
 /// Ngày đầu tuần trên lưới tháng.
@@ -27,6 +27,8 @@ pub struct PrintOptions {
     /// Hiện chữ Hán.
     pub cjk: bool,
     pub week_start: WeekStart,
+    /// Hiện ngày ngoài tháng. Chế độ in chỉ hiện chúng khi có màu.
+    pub outside_days: bool,
     pub today: SolarDate,
     pub theme: Theme,
     /// Terminal hỗ trợ truecolor; nếu không, màu được làm tròn về 256 màu.
@@ -45,6 +47,8 @@ enum Role {
     Today,
     Selected,
     Dim,
+    /// Ngày ngoài tháng.
+    Outside,
 }
 
 fn sgr(opts: &PrintOptions, role: Role) -> String {
@@ -70,6 +74,7 @@ fn sgr(opts: &PrintOptions, role: Role) -> String {
         },
         Role::Selected => pair(t.selected),
         Role::Dim => "2".to_string(),
+        Role::Outside => format!("2;{}", fg(t.hint)),
     }
 }
 
@@ -200,12 +205,15 @@ pub fn month(
         let mut bottom = String::from("│");
         for col in 0..7 {
             let index = week * 7 + col;
-            let day = index as i64 - offset as i64 + 1;
-            if day < 1 || day > days as i64 {
+            let date = SolarDate::from_jd(first.jd() + index as i64 - offset as i64);
+            let outside = date.month != month;
+            // Không có màu thì không phân biệt được ngày ngoài tháng, nên để trống.
+            let hidden = outside
+                && !(opts.outside_days && opts.color && (MIN_YEAR..=MAX_YEAR).contains(&date.year));
+            if hidden {
                 top.push_str(&" ".repeat(CELL));
                 bottom.push_str(&" ".repeat(CELL));
             } else {
-                let date = SolarDate::new(year, month, day as u32);
                 let (lunar, special) = lunar_label(date);
                 let weekday_role = match date.weekday() {
                     _ if cals.is_day_off(date) => Some(Role::Sunday),
@@ -217,6 +225,8 @@ pub fn month(
                     Some(Role::Selected)
                 } else if date == opts.today {
                     Some(Role::Today)
+                } else if outside {
+                    Some(Role::Outside)
                 } else {
                     None
                 };
@@ -227,12 +237,7 @@ pub fn month(
                 } else {
                     weekday_role
                 };
-                top.push_str(&day_cell(
-                    opts,
-                    day as u32,
-                    &dots,
-                    cell_role.or(weekday_role),
-                ));
+                top.push_str(&day_cell(opts, date.day, &dots, cell_role.or(weekday_role)));
                 bottom.push_str(&paint(opts, cell_role.or(lunar_role), &lunar_text));
             }
             top.push('│');
@@ -259,7 +264,7 @@ fn day_cell(opts: &PrintOptions, day: u32, dots: &[Colour], role: Option<Role>) 
     let right = CELL - len - left;
     let mut text = " ".repeat(left);
     let plain_dots = "•".repeat(dots.len());
-    let in_cell = matches!(role, Some(Role::Selected | Role::Today));
+    let in_cell = matches!(role, Some(Role::Selected | Role::Today | Role::Outside));
     if !opts.color || in_cell {
         if !dots.is_empty() {
             text.push_str(&paint(opts, role, &format!("{number} {plain_dots}")));
@@ -496,6 +501,7 @@ mod tests {
             color: false,
             cjk: true,
             week_start: WeekStart::Monday,
+            outside_days: false,
             today: SolarDate::new(2026, 12, 21),
             theme: crate::theme::load(crate::theme::DEFAULT_THEME).unwrap(),
             truecolor: true,
@@ -552,6 +558,28 @@ mod tests {
             ..opts()
         };
         assert!(month(2026, 12, None, &o, &Calendars::empty()).contains("\x1b["));
+    }
+
+    #[test]
+    fn outside_days_need_colour() {
+        let on = PrintOptions {
+            outside_days: true,
+            ..opts()
+        };
+        let cals = Calendars::empty();
+        // Không có màu: các ô ngoài tháng vẫn trống.
+        assert_eq!(
+            month(2026, 12, None, &on, &cals),
+            month(2026, 12, None, &opts(), &cals)
+        );
+        let colour = PrintOptions { color: true, ..on };
+        let text = month(2026, 12, None, &colour, &cals);
+        // 30/11 ở tuần đầu và 01/01/2027 ở tuần cuối.
+        let dim = format!("\x1b[{}m", sgr(&colour, Role::Outside));
+        assert!(text.contains(&format!("{dim}30\x1b[0m")));
+        assert!(text.contains(&format!("{dim}01\x1b[0m")));
+        // Ở cuối phạm vi năm, các ô sau 31/12/2100 vẫn trống.
+        assert!(!month(2100, 12, None, &colour, &cals).contains(&format!("{dim}01\x1b[0m")));
     }
 
     #[test]
