@@ -47,8 +47,11 @@ struct Builtin {
 
 const BUILTIN_JSON: &str = include_str!("builtin_calendars.json");
 
-/// Bản nhúng của các lịch có sẵn, theo `id`. Chưa có bản nhúng cho các lịch thử nghiệm.
-const EMBEDDED: [(&str, &str); 0] = [];
+/// Bản nhúng của các lịch có sẵn, theo `id`. Chưa có bản nhúng cho lịch thử nghiệm.
+const EMBEDDED: [(&str, &str); 1] = [(
+    "ngay-le",
+    include_str!("../calendars/ngay-nghi-viet-nam.ics"),
+)];
 
 /// Một lịch đã cấu hình.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -497,6 +500,15 @@ DTSTART;VALUE=DATE:20260303\r\nSUMMARY:Rằm\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         let list = configured(&config);
         assert!(list.iter().any(|c| c.key == "builtin-ngay-le" && c.day_off));
         assert!(list.iter().all(|c| !c.builtin || c.is_remote()));
+    }
+
+    #[test]
+    fn days_off_work_without_a_cache() {
+        let config = Config::in_memory();
+        let cals = Calendars::load(configured(&config), None);
+        assert!(cals.is_day_off(SolarDate::new(2027, 7, 27)));
+        assert!(!cals.is_day_off(SolarDate::new(2026, 7, 27)));
+        assert!(cals.is_day_off(SolarDate::new(2100, 1, 1)));
     }
 
     #[test]

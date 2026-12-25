@@ -27,7 +27,7 @@ Chưa phát hành lên crates.io: tên crate `lich` đã có người khác dùn
 
 - [ ] Repository là public. GitHub Release của repository private không tải được nếu không đăng nhập, nên Homebrew và các file cài đều thất bại.
 - [ ] Secret `HOMEBREW_TAP_TOKEN` có trong repository: một token chỉ có quyền ghi vào `voquanghoa/homebrew-tap`.
-- [ ] Lịch có sẵn trong `src/builtin_calendars.json` là các file ICS thật của dự án, không phải hai lịch Google dùng để test.
+- [ ] Lịch có sẵn trong `src/builtin_calendars.json` là các file ICS thật của dự án. Lịch "Thiên văn" vẫn là lịch Google dùng để test.
 - [ ] Bản `0.1.0` chạy hết pipeline, và `brew install voquanghoa/tap/lich`, `lich-installer.sh`, `lich-installer.ps1` đều chạy được.
 
 ## Giấy phép

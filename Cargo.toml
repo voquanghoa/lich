@@ -12,7 +12,7 @@ keywords = ["calendar", "lunar", "vietnamese", "tui", "am-lich"]
 categories = ["command-line-utilities", "date-and-time"]
 # Not on crates.io yet: the name `lich` is taken there (docs/releasing.md).
 # `include` lists what `cargo package` would ship: the source and the files it embeds.
-include = ["/src/**/*", "/themes/*.json", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/NOTICE"]
+include = ["/src/**/*", "/themes/*.json", "/calendars/ngay-nghi-viet-nam.ics", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/NOTICE"]
 
 [dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }

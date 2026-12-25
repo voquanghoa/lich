@@ -1905,6 +1905,8 @@ END:VCALENDAR\r\n",
         )
         .unwrap();
         let mut config = Config::in_memory();
+        // Lịch có sẵn có bản nhúng: tắt nó để danh sách chỉ có sự kiện của test.
+        config.set_builtin_enabled("ngay-le", false).unwrap();
         config
             .add_user_calendar(&crate::config::UserCalendar {
                 name: "Demo".into(),
@@ -2280,8 +2282,8 @@ END:VCALENDAR\r\n",
         press(&mut app, KeyCode::Char('c'), none);
         let screen = draw(&mut app, 100, 30);
         assert!(screen.contains("Có sẵn") && screen.contains("Của bạn"));
-        assert!(screen.contains("Ngày lễ"));
-        assert!(screen.contains("chưa tải · calendar.google.com"));
+        assert!(screen.contains("Ngày nghỉ ở Việt Nam"));
+        assert!(screen.contains("chưa tải · raw.githubusercontent.com"));
 
         // Tắt rồi bật lại lịch có sẵn đầu tiên.
         press(&mut app, KeyCode::Char(' '), none);
