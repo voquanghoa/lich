@@ -11,8 +11,6 @@
 
 ## Cài đặt
 
-> Ba cách cài đầu tiên chạy được từ bản release đầu tiên. Hiện tại, hãy cài từ mã nguồn.
-
 macOS và Linux, với Homebrew:
 
 ```sh
