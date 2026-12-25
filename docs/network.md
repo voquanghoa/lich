@@ -14,11 +14,11 @@ App `lich` chỉ truy cập mạng để tải lịch ICS. Nó không gửi dữ
 
 ## Các URL
 
-Lịch có sẵn (khai báo trong `src/builtin_calendars.json`). Hai lịch dưới đây là lịch thử nghiệm tạm thời:
+Lịch có sẵn (khai báo trong `src/builtin_calendars.json`). Lịch "Thiên văn" là lịch thử nghiệm tạm thời:
 
 | Lịch | Host |
 |---|---|
-| Ngày lễ | `calendar.google.com` (lịch công khai "Ngày lễ ở Việt Nam") |
+| Ngày nghỉ ở Việt Nam | `raw.githubusercontent.com` (file `calendars/ngay-nghi-viet-nam.ics` của dự án, nhánh `main`) |
 | Thiên văn | `calendar.google.com` (lịch công khai về sự kiện thiên văn) |
 
 Lịch người dùng: các URL trong `[[calendars]]` của `config.toml`.

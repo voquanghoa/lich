@@ -55,7 +55,7 @@ Lịch mà người dùng thêm vào. Người dùng thêm, xoá, bật hoặc t
 _Avoid_: lịch custom, lịch riêng
 
 **Danh sách lịch có sẵn**:
-Danh sách đi kèm mỗi phiên bản app. Nó cho tên, nguồn và màu của mỗi lịch có sẵn, ví dụ lịch "Ngày lễ". Danh sách chỉ thay đổi khi app có phiên bản mới.
+Danh sách đi kèm mỗi phiên bản app. Nó cho tên, nguồn và màu của mỗi lịch có sẵn, ví dụ lịch "Ngày nghỉ ở Việt Nam". Danh sách chỉ thay đổi khi app có phiên bản mới.
 
 **Lịch tắt**:
 Lịch không hiển thị và không cập nhật.

@@ -1,9 +1,9 @@
 [
   {
     "id": "ngay-le",
-    "name": "Ngày lễ",
-    "description": "Ngày lễ ở Việt Nam (Google Calendar, tạm dùng để thử nghiệm)",
-    "url": "https://calendar.google.com/calendar/ical/vi.vietnamese%23holiday%40group.v.calendar.google.com/public/basic.ics",
+    "name": "Ngày nghỉ ở Việt Nam",
+    "description": "Ngày nghỉ ở Việt Nam, 2020–2100, không có ngày nghỉ bù",
+    "url": "https://raw.githubusercontent.com/voquanghoa/lich/main/calendars/ngay-nghi-viet-nam.ics",
     "enabled_by_default": true,
     "color": "#e06c75",
     "day_off": true
