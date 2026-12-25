@@ -6,7 +6,7 @@ File này mô tả cách phát hành và những việc cần làm trước bả
 
 1. Đặt `version` trong `Cargo.toml`, ví dụ `0.1.0`. Merge thay đổi này vào `main`.
 2. Push tag khớp với version: `git tag v0.1.0 && git push origin v0.1.0`.
-3. Tag chạy `.github/workflows/release.yml` trên runner của GitHub:
+3. Tag chạy `.github/workflows/release.yml`. Target macOS Apple Silicon build trên runner tự quản (nhãn `macOS`) trên máy của người bảo trì, nên runner phải online. Các target khác dùng runner của GitHub. Workflow này:
    - Build `lich` cho 5 target: macOS (Apple Silicon, Intel), Linux (ARM64, x86_64, với musl nên một binary chạy trên mọi bản phân phối) và Windows (x86_64).
    - Tạo `THIRD-PARTY-LICENSES` bằng [cargo-about](https://github.com/EmbarkStudios/cargo-about) (`.github/build-setup.yml`). `about.toml` liệt kê các giấy phép được chấp nhận. Một dependency có giấy phép khác làm build thất bại, cho đến khi bạn xem xét nó.
    - Tạo một file nén cho mỗi target, có `LICENSE`, `NOTICE`, `README.md` và `THIRD-PARTY-LICENSES`.

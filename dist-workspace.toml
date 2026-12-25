@@ -39,3 +39,6 @@ allow-dirty = ["ci"]
 
 [dist.github-custom-runners]
 aarch64-unknown-linux-musl = "ubuntu-24.04-arm"
+# The maintainer's self-hosted Mac (label "macOS"): hosted arm64 Macs are
+# often out of capacity. It must be online when a tag is pushed.
+aarch64-apple-darwin = "macOS"
