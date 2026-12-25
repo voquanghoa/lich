@@ -115,5 +115,13 @@ _Avoid_: popup sự kiện
 Khung trên màn hình chính đang nhận phím riêng của khung: lưới tháng, Sự kiện hoặc Chi tiết ngày. Mỗi lần chỉ một khung active.
 _Avoid_: focus, vùng chọn
 
+**Hộp Đi đến**:
+Hộp để người dùng nhập một ngày dương, một ngày âm hoặc số ngày chênh lệch, rồi chọn ngày đó.
+_Avoid_: popup đi đến, nhảy đến ngày
+
+**Số ngày chênh lệch**:
+Số ngày tính từ ngày được chọn đến ngày đích. Số âm là về trước, số dương là về sau.
+_Avoid_: offset, khoảng cách ngày
+
 **Tab**:
 Một phần của màn hình Cài đặt. Mỗi lần chỉ một tab hiện ra.

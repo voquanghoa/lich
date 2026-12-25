@@ -134,7 +134,7 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 - Khi terminal hẹp hơn: lưới, rồi khung Sự kiện, rồi khung Chi tiết ngày. Khung Sự kiện cao vừa đủ cho các sự kiện, nhưng không quá 1/3 phần dưới lưới. Khung Chi tiết ngày cuộn được.
 - Khi terminal nhỏ hơn 50×21, app chỉ hiện "Cửa sổ quá nhỏ (cần ≥ 50×21)". App vẽ lại khi người dùng thay đổi kích thước cửa sổ.
 - Tiêu đề "Lịch âm dương" nằm ở bên trái viền trên của khung lịch tháng, như tiêu đề của các khung khác. Ngày âm và Can Chi chỉ hiện trong khung "Chi tiết ngày".
-- Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»` và `Hôm nay`.
+- Hàng đầu của khung lịch tháng là hàng điều hướng: `«` (năm trước), `‹` (tháng trước), tên tháng, `›`, `»`, `Hôm nay` và `Đi đến`. Khi cửa sổ hẹp, app bỏ bớt khoảng trống giữa các mục.
 - Hàng cuối màn hình là footer:
   - Bên trái là các phím của khung active: lưới `←↑↓→ Ngày   Tab Khung`; Sự kiện `↑↓ Chọn   Enter Mở   Tab Khung`; Chi tiết ngày `↑↓ Cuộn   Tab Khung`. Click vào `Tab Khung` chuyển khung active.
   - Bên phải là các nút phím chung: `. Hôm nay`, `o Tùy chọn`, `c Lịch`, `t Theme` và `q Thoát`. `o` `c` `t` mở màn hình Cài đặt ở tab tương ứng.
@@ -224,6 +224,7 @@ Phím chung, có tác dụng ở mọi khung active:
 |---|---|
 | `Tab`, `Shift+Tab` | Chuyển khung active (khung sau / khung trước) |
 | `Home`, `.` | Về hôm nay |
+| `g` | Mở hộp Đi đến |
 | `o` | Cài đặt, tab Tùy chọn |
 | `c` | Cài đặt, tab Lịch |
 | `t`, `T` | Cài đặt, tab Theme |
@@ -251,6 +252,20 @@ Khi màn hình Cài đặt hoặc hộp Chi tiết sự kiện mở, nó nhận 
 - `←` `→` `↑` `↓` đi theo lịch thật. Khi ngày mới ở tháng khác, lưới chuyển sang tháng đó.
 - `Shift+mũi tên` giữ ngày trong tháng. Nếu ngày đó không có trong tháng mới, app chọn ngày cuối tháng. Ví dụ: 31/01 → 28 hoặc 29/02, và 29/02/2024 → 28/02/2025.
 - Phím thay thế cho Shift+mũi tên trên Mac: để lại sau (Q8).
+
+### Hộp Đi đến
+
+- Mở bằng phím `g` hoặc nút `Đi đến`.
+- Ba chế độ: `Dương lịch`, `Âm lịch` và `Số ngày`. Hộp luôn mở ở `Dương lịch`, con trỏ ở ô ngày.
+- Hai chế độ đầu có 3 ô ngày, tháng, năm. Chế độ `Số ngày` có 1 ô.
+- App điền sẵn ngày được chọn. Ký tự đầu tiên người dùng gõ vào một ô thay cả giá trị cũ.
+- Số ngày chênh lệch tính từ ngày được chọn. Số âm là về trước, số dương là về sau.
+- Chế độ `Âm lịch` luôn đến tháng thường, không đến tháng nhuận.
+- Hộp xem trước ngày đích. Khi ngày không tồn tại hoặc nằm ngoài 1900–2100, hộp hiện lỗi và vẫn mở.
+- Khi đổi chế độ, app chuyển ngày đích đang xem trước sang chế độ mới. Nếu ngày đích không hợp lệ, app điền theo ngày được chọn.
+- Phím: `Tab`, `Shift+Tab`, `↑`, `↓` chuyển ô; `←` `→` đổi chế độ; `Enter` đi đến ngày; `Esc` đóng hộp.
+- Chuột: click chọn chế độ, chọn ô, bấm `OK` hoặc `[x]`. Click bên ngoài đóng hộp.
+- Sau khi đi đến ngày, lưới là khung active.
 
 ### Chuột
 

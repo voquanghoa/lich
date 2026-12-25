@@ -399,6 +399,7 @@ const KEYS: [(&str, &[(&str, &str)]); 6] = [
             ("Tab", "khung sau"),
             ("Shift+Tab", "khung trước"),
             ("Home, .", "về hôm nay"),
+            ("g", "đi đến ngày"),
             ("Chuột", "click vào một khung để khung đó active"),
             ("q", "thoát"),
         ],
