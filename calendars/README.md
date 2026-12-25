@@ -11,3 +11,10 @@ Các file ICS trong thư mục này chỉ dùng để thử nghiệm app `lich`.
 - Ngày nghỉ lễ ở đây **không** theo thông báo nghỉ lễ của Chính phủ. Số ngày nghỉ Tết và ngày nghỉ bù là dữ liệu giả.
 - Ngày âm lịch được đổi sang ngày dương bằng thuật toán của app (UTC+7).
 - Mọi sự kiện là sự kiện cả ngày (`VALUE=DATE`), `DTEND` là ngày sau ngày cuối.
+
+## Ngày nghỉ ở Việt Nam (`ngay-nghi-viet-nam.ics`)
+
+Lịch này có các ngày nghỉ từ 2020 đến 2100, không có ngày nghỉ bù. Ngày Văn hoá Việt Nam có từ 2026, và Ngày Thương binh, Liệt sĩ có từ 2027. App chưa dùng file này.
+
+- `examples/tao_ngay_nghi.rs` tạo file lần đầu và ghi các quy tắc tính. Sau đó file `.ics` là nguồn chính: tạo lại sẽ ghi đè các sửa đổi bằng tay.
+- Xem file dưới dạng HTML để kiểm tra: `cargo run --example xem_ngay_nghi > target/ngay-nghi.html`
