@@ -69,6 +69,10 @@ _Avoid_: event, ngày lễ (khi nói về mục trong lịch)
 Các sự kiện của mọi lịch đang bật sau ngày được chọn, nhiều nhất 5 sự kiện và không xa hơn 3 tháng, kèm số ngày còn lại.
 _Avoid_: đếm ngược sự kiện lớn, ngày lễ sắp tới
 
+**Ngày linh động**:
+Ngày thứ năm của đợt nghỉ Tết Nguyên đán. Nó là mùng 4 nếu mùng 4 là Thứ Sáu, nếu không thì là ngày áp chót của tháng Chạp.
+_Avoid_: ngày nghỉ thêm, ngày hoán đổi
+
 ## Xem ngày (chỉ để tham khảo)
 
 **Ngày hoàng đạo** / **Ngày hắc đạo**:
