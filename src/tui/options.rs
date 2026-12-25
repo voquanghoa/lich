@@ -17,9 +17,7 @@ pub(super) fn key(cursor: usize, key: KeyEvent) -> Option<Action> {
     match key.code {
         KeyCode::Up | KeyCode::Char('k') => Some(Action::OptionCursor(-1)),
         KeyCode::Down | KeyCode::Char('j') => Some(Action::OptionCursor(1)),
-        KeyCode::Char(' ') | KeyCode::Enter | KeyCode::Left | KeyCode::Right => {
-            Some(Action::OptionToggle(cursor))
-        }
+        KeyCode::Char(' ') | KeyCode::Enter => Some(Action::OptionToggle(cursor)),
         _ => None,
     }
 }

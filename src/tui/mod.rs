@@ -436,6 +436,7 @@ impl App {
 
     /// Hành động của một phím.
     pub fn key_action(&self, key: KeyEvent) -> Option<Action> {
+        let key = self.fold_case(key);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
@@ -455,6 +456,21 @@ impl App {
             Panel::Detail => self.detail_key(key),
         };
         own.or_else(|| global_key(key))
+    }
+
+    /// Phím tắt không phân biệt hoa thường, để Caps Lock không làm mất phím tắt.
+    /// Form thêm lịch giữ nguyên chữ người dùng gõ. `R` của tab Lịch là một
+    /// phím tắt riêng.
+    fn fold_case(&self, mut key: KeyEvent) -> KeyEvent {
+        let calendars = self.settings == Some(Tab::Calendars);
+        let typing = calendars && self.page.as_ref().is_some_and(CalendarPage::busy);
+        if let KeyCode::Char(c) = key.code
+            && !typing
+            && !(calendars && c == 'R')
+        {
+            key.code = KeyCode::Char(c.to_ascii_lowercase());
+        }
+        key
     }
 
     /// Phím riêng của lưới tháng.
@@ -702,6 +718,12 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         return;
     }
 
+    // Đang mở popup thì màn hình phía dưới không phản ứng với con trỏ chuột.
+    let hover = app.hover;
+    if app.settings.is_some() || app.popup.is_some() || app.goto.is_some() {
+        app.hover = None;
+    }
+
     // Khung ngoài cùng: đường mảnh, màu nhạt, để không lấn các panel viền đôi.
     let outer = Block::new()
         .borders(Borders::ALL)
@@ -774,6 +796,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         app.active = Panel::Grid;
     }
     render_footer(frame, app, &st, footer);
+    app.hover = hover;
 
     if app.settings.is_some() {
         // Màn hình Cài đặt nhận mọi cú bấm.
@@ -1257,7 +1280,7 @@ fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     // Sự kiện dưới con trỏ chuột: tô như ô ngày dưới con trỏ. Sự kiện đang chọn giữ màu chọn.
     let hovered = app
         .hover
-        .filter(|&p| inner.contains(p) && app.popup.is_none() && app.settings.is_none())
+        .filter(|&p| inner.contains(p))
         .map(|p| scroll + (p.y - inner.y) as usize)
         .and_then(|k| {
             rows.iter()
@@ -1489,6 +1512,91 @@ mod tests {
         assert_eq!(app.selected, SolarDate::new(2027, 2, 28));
         press(&mut app, KeyCode::Up, KeyModifiers::SHIFT);
         assert_eq!(app.selected, SolarDate::new(2027, 1, 28));
+    }
+
+    #[test]
+    fn shortcuts_ignore_case() {
+        let shift = KeyModifiers::SHIFT;
+        let mut app = app_with_calendars();
+        for (key, tab) in [
+            ('C', Tab::Calendars),
+            ('O', Tab::Options),
+            ('I', Tab::About),
+        ] {
+            press(&mut app, KeyCode::Char(key), shift);
+            assert_eq!(app.settings, Some(tab), "{key}");
+            press(&mut app, KeyCode::Char('Q'), shift);
+            assert_eq!(app.settings, None, "{key}");
+        }
+        press(&mut app, KeyCode::Char('G'), shift);
+        assert!(app.goto.is_some());
+        press(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        press(&mut app, KeyCode::Char('Q'), shift);
+        assert!(app.quit);
+    }
+
+    #[test]
+    fn arrows_left_right_do_nothing_in_options() {
+        let none = KeyModifiers::NONE;
+        let mut app = app();
+        press(&mut app, KeyCode::Char('o'), none);
+        let week = app.opts.week_start;
+        press(&mut app, KeyCode::Left, none);
+        press(&mut app, KeyCode::Right, none);
+        assert_eq!(app.opts.week_start, week);
+        press(&mut app, KeyCode::Char(' '), none);
+        assert_ne!(app.opts.week_start, week);
+    }
+
+    #[test]
+    fn popups_block_the_screen_below() {
+        let none = KeyModifiers::NONE;
+        let buffer = |app: &mut App| {
+            let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            terminal.draw(|frame| render(frame, app)).unwrap();
+            terminal.backend().buffer().clone()
+        };
+        let openers: [fn(&mut App); 3] = [
+            |app| app.apply(Action::OpenSettings(Tab::Options)),
+            |app| app.apply(Action::OpenEvent(0)),
+            |app| app.apply(Action::OpenGoTo),
+        ];
+        for open in openers {
+            let mut app = app_with_events();
+            buffer(&mut app);
+            let below = app.hits.clone();
+            open(&mut app);
+            buffer(&mut app);
+            let dialog = app.dialog.unwrap();
+            let (selected, active) = (app.selected, app.active);
+
+            // Phím và con lăn không đổi ngày chọn hay khung active.
+            for code in [
+                KeyCode::Up,
+                KeyCode::Down,
+                KeyCode::Left,
+                KeyCode::Right,
+                KeyCode::Home,
+                KeyCode::PageDown,
+            ] {
+                press(&mut app, code, none);
+                press(&mut app, code, KeyModifiers::SHIFT);
+            }
+            app.mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 1,
+                row: 1,
+                modifiers: none,
+            });
+            assert_eq!((app.selected, app.active), (selected, active));
+
+            // Con trỏ trên phần phía dưới không tô gì cả.
+            let still_after_keys = buffer(&mut app);
+            for (rect, _) in below.iter().filter(|(r, _)| !r.intersects(dialog)) {
+                app.hover = Some(Position::new(rect.x, rect.y));
+                assert_eq!(buffer(&mut app), still_after_keys, "{rect:?}");
+            }
+        }
     }
 
     #[test]
@@ -2362,7 +2470,7 @@ END:VCALENDAR\r\n",
         assert!(screen.contains("Ngày đầu tuần") && screen.contains("‹ Thứ Hai ›"));
 
         // Ngày đầu tuần: Chủ nhật, lưới đổi ngay.
-        press(&mut app, KeyCode::Right, none);
+        press(&mut app, KeyCode::Char(' '), none);
         assert_eq!(app.opts.week_start, WeekStart::Sunday);
         assert!(app.config.week_starts_sunday());
         // Khung Cài đặt che lưới: đóng nó để xem lưới, rồi mở lại.
