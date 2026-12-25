@@ -234,6 +234,22 @@ pub fn solar_to_lunar(date: SolarDate) -> LunarDate {
     }
 }
 
+/// Ngày dương lịch của ngày `day`, tháng `month` (tháng thường, không nhuận), năm
+/// âm `year`. `None` khi ngày âm đó không có. Kết quả có thể nằm ngoài khoảng
+/// năm mà app hỗ trợ.
+pub fn lunar_to_solar(year: i32, month: u32, day: u32) -> Option<SolarDate> {
+    if !(1..=12).contains(&month) || !(1..=30).contains(&day) {
+        return None;
+    }
+    // Ngày cần tìm không sớm hơn mùng 1 tháng `month` dương lịch, và muộn hơn
+    // không quá 120 ngày.
+    let start = SolarDate::new(year, month, 1).jd();
+    (start..start + 120).map(SolarDate::from_jd).find(|&date| {
+        let l = solar_to_lunar(date);
+        !l.leap && (l.year, l.month, l.day) == (year, month, day)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +306,27 @@ mod tests {
         // Năm Quý Mão 2023 có tháng 2 nhuận; năm Ất Tỵ 2025 có tháng 6 nhuận.
         assert_eq!(lunar(2023, 3, 22), (2023, 2, 1, true));
         assert_eq!(lunar(2025, 7, 25), (2025, 6, 1, true));
+    }
+
+    #[test]
+    fn lunar_dates_go_back_to_solar() {
+        let start = SolarDate::new(MIN_YEAR, 1, 1).jd();
+        let end = SolarDate::new(MAX_YEAR, 12, 31).jd();
+        for jd in (start..=end).step_by(11) {
+            let date = SolarDate::from_jd(jd);
+            let l = solar_to_lunar(date);
+            if !l.leap {
+                assert_eq!(lunar_to_solar(l.year, l.month, l.day), Some(date), "{l:?}");
+            }
+        }
+        // Tháng 6 âm 2025 là tháng thường, không phải tháng 6 nhuận.
+        assert_eq!(
+            lunar_to_solar(2025, 6, 1),
+            Some(SolarDate::new(2025, 6, 25))
+        );
+        // Một tháng âm không quá 30 ngày, và một năm có tháng 1 đến 12.
+        assert_eq!(lunar_to_solar(2026, 10, 31), None);
+        assert_eq!(lunar_to_solar(2026, 13, 1), None);
     }
 
     #[test]

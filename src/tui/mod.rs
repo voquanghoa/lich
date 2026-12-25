@@ -3,6 +3,7 @@
 mod calendar_page;
 mod detail;
 mod event_popup;
+mod goto;
 mod options;
 mod settings;
 mod system;
@@ -29,6 +30,8 @@ use ratatui::widgets::{
 pub use calendar_page::CalendarAction;
 use calendar_page::CalendarPage;
 use event_popup::EventPopup;
+use goto::GoTo;
+pub use goto::GoToAction;
 pub use settings::Tab;
 
 use crate::calendars::{Calendars, UpdateResult};
@@ -71,6 +74,10 @@ pub enum Action {
     EventCursor(i32),
     /// Mở Chi tiết sự kiện của sự kiện thứ `n` trong danh sách.
     OpenEvent(usize),
+    /// Mở hộp Đi đến.
+    OpenGoTo,
+    /// Hành động trong hộp Đi đến.
+    GoTo(GoToAction),
     /// Cuộn hộp Chi tiết sự kiện.
     PopupScroll(i32),
     /// Mở link thứ `n` (từ 0) của hộp Chi tiết sự kiện.
@@ -124,6 +131,8 @@ pub struct App {
     event_scroll: u16,
     /// Hộp Chi tiết sự kiện, nếu đang mở.
     popup: Option<EventPopup>,
+    /// Hộp Đi đến, nếu đang mở.
+    goto: Option<GoTo>,
     /// Nội dung copy cuối cùng và link mở cuối cùng (để test).
     last_copy: Option<String>,
     last_opened: Option<String>,
@@ -193,6 +202,7 @@ impl App {
             detail_page: 1,
             drawn: false,
             popup: None,
+            goto: None,
             last_copy: None,
             last_opened: None,
             events_area: Rect::default(),
@@ -299,6 +309,9 @@ impl App {
             }
             Action::OptionToggle(index) => self.toggle_option(index),
             Action::Calendar(action) => self.apply_calendar(action),
+            Action::OpenGoTo => self.goto = Some(GoTo::new(self.selected)),
+            Action::GoTo(action) => self.apply_goto(action),
+            Action::Close if self.goto.is_some() => self.goto = None,
             Action::Close if self.popup.is_some() => self.popup = None,
             Action::Close if self.settings.is_none() && self.active != Panel::Grid => {
                 self.active = Panel::Grid;
@@ -427,6 +440,9 @@ impl App {
         if ctrl && key.code == KeyCode::Char('c') {
             return Some(Action::Quit);
         }
+        if self.goto.is_some() {
+            return goto::key(key);
+        }
         if let Some(popup) = &self.popup {
             return event_popup::key(popup, key);
         }
@@ -488,6 +504,17 @@ impl App {
     /// Hành động của một sự kiện chuột (không gồm di chuột).
     pub fn mouse_action(&self, mouse: MouseEvent) -> Option<Action> {
         let pos = Position::new(mouse.column, mouse.row);
+        if self.goto.is_some() {
+            return match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left)
+                    if self.dialog.is_some_and(|rect| !rect.contains(pos)) =>
+                {
+                    Some(Action::Close)
+                }
+                MouseEventKind::Down(MouseButton::Left) => self.hit(pos),
+                _ => None,
+            };
+        }
         if self.popup.is_some() {
             return match mouse.kind {
                 MouseEventKind::Down(MouseButton::Left)
@@ -532,7 +559,7 @@ impl App {
     /// vào một khung làm khung đó active, rồi app làm việc của chỗ được click.
     pub fn mouse(&mut self, mouse: MouseEvent) {
         let pos = Position::new(mouse.column, mouse.row);
-        let main_screen = self.popup.is_none() && self.settings.is_none();
+        let main_screen = self.goto.is_none() && self.popup.is_none() && self.settings.is_none();
         if main_screen && mouse.kind == MouseEventKind::Down(MouseButton::Left) {
             let panel = [
                 (self.grid_area, Panel::Grid),
@@ -572,6 +599,7 @@ fn global_key(key: KeyEvent) -> Option<Action> {
         KeyCode::BackTab => Action::CyclePanel(-1),
         KeyCode::Home | KeyCode::Char('.') => Action::Today,
         KeyCode::Char(c) if let Some(tab) = Tab::from_key(c) => Action::OpenSettings(tab),
+        KeyCode::Char('g') => Action::OpenGoTo,
         KeyCode::Char('q') => Action::Quit,
         _ => return None,
     })
@@ -757,6 +785,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         app.hits.clear();
         event_popup::render(frame, app, &st, area);
     }
+    if app.goto.is_some() {
+        // Hộp Đi đến nhận mọi cú bấm.
+        app.hits.clear();
+        goto::render(frame, app, &st, area);
+    }
 }
 
 /// Vẽ một hàng nút ở giữa `area` và ghi vùng bấm của mỗi nút.
@@ -855,14 +888,19 @@ fn panel_keys(panel: Panel) -> Vec<(&'static str, &'static str, Option<Action>)>
 /// Hàng điều hướng ở đầu khung lịch tháng: « ‹ Tháng 12/2026 › » và Hôm nay.
 fn render_nav(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let label = format!("Tháng {:02}/{}", app.selected.month, app.selected.year);
-    let parts: [(String, Option<Action>); 7] = [
+    // Đủ cả khoảng trống cần 52 cột.
+    let compact = area.width < 52;
+    let (pad, gap) = if compact { ("", " ") } else { ("  ", "   ") };
+    let parts: [(String, Option<Action>); 9] = [
         (" « ".into(), Some(Action::Years(-1))),
         (" ‹ ".into(), Some(Action::Months(-1))),
-        (format!("  {label}  "), None),
+        (format!("{pad}{label}{pad}"), None),
         (" › ".into(), Some(Action::Months(1))),
         (" » ".into(), Some(Action::Years(1))),
-        ("   ".into(), None),
+        (gap.into(), None),
         (" Hôm nay ".into(), Some(Action::Today)),
+        (" ".into(), None),
+        (" Đi đến ".into(), Some(Action::OpenGoTo)),
     ];
     let total: u16 = parts
         .iter()
@@ -2239,6 +2277,80 @@ END:VCALENDAR\r\n",
         draw(&mut app, 120, 40);
         click(&mut app, next);
         assert_eq!(app.selected, SolarDate::new(2027, 1, 1));
+    }
+
+    #[test]
+    fn go_to_solar_lunar_and_offset() {
+        let mut app = app();
+        app.apply(Action::Select(SolarDate::new(2026, 12, 21)));
+        let none = KeyModifiers::NONE;
+        let typed = |app: &mut App, text: &str| {
+            for c in text.chars() {
+                press(app, KeyCode::Char(c), none);
+            }
+        };
+
+        // Dương lịch: chữ số đầu tiên thay giá trị điền sẵn.
+        press(&mut app, KeyCode::Char('g'), none);
+        typed(&mut app, "31");
+        press(&mut app, KeyCode::Tab, none);
+        typed(&mut app, "2");
+        press(&mut app, KeyCode::Enter, none);
+        assert!(app.goto.is_some(), "31/02 không tồn tại");
+        assert!(draw(&mut app, 50, 21).contains("Ngày không tồn tại"));
+        press(&mut app, KeyCode::BackTab, none);
+        typed(&mut app, "5");
+        press(&mut app, KeyCode::Enter, none);
+        assert!(app.goto.is_none());
+        assert_eq!(app.selected, SolarDate::new(2026, 2, 5));
+
+        // Âm lịch: đổi chế độ giữ ngày đích; mùng 1 Tết Đinh Mùi.
+        press(&mut app, KeyCode::Char('g'), none);
+        press(&mut app, KeyCode::Right, none);
+        typed(&mut app, "1");
+        press(&mut app, KeyCode::Tab, none);
+        typed(&mut app, "1");
+        press(&mut app, KeyCode::Tab, none);
+        typed(&mut app, "2027");
+        press(&mut app, KeyCode::Enter, none);
+        assert_eq!(app.selected, SolarDate::new(2027, 2, 6));
+
+        // Số ngày chênh lệch, tính từ ngày được chọn.
+        press(&mut app, KeyCode::Char('g'), none);
+        press(&mut app, KeyCode::Left, none);
+        typed(&mut app, "-37");
+        press(&mut app, KeyCode::Enter, none);
+        assert_eq!(app.selected, SolarDate::new(2026, 12, 31));
+
+        // Ngoài phạm vi: báo lỗi; `Esc` đóng hộp và không đổi ngày.
+        press(&mut app, KeyCode::Char('g'), none);
+        press(&mut app, KeyCode::Left, none);
+        typed(&mut app, "99999");
+        assert!(draw(&mut app, 120, 40).contains("App chỉ hỗ trợ năm 1900–2100"));
+        press(&mut app, KeyCode::Esc, none);
+        assert!(app.goto.is_none() && !app.quit);
+        assert_eq!(app.selected, SolarDate::new(2026, 12, 31));
+    }
+
+    #[test]
+    fn go_to_button_fits_and_the_box_takes_the_mouse() {
+        let mut app = app();
+        for (width, height) in [(MIN_WIDTH, MIN_HEIGHT), (120, 40)] {
+            let screen = draw(&mut app, width, height);
+            assert!(
+                screen.contains(" Hôm nay   Đi đến "),
+                "{width}x{height}\n{screen}"
+            );
+            click(&mut app, Action::OpenGoTo);
+            draw(&mut app, width, height);
+            click(&mut app, Action::GoTo(GoToAction::Submit));
+            assert!(app.goto.is_none());
+            draw(&mut app, width, height);
+            click(&mut app, Action::OpenGoTo);
+            draw(&mut app, width, height);
+            click_at(&mut app, 0, 0);
+            assert!(app.goto.is_none());
+        }
     }
 
     #[test]
