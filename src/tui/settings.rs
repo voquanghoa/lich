@@ -392,28 +392,45 @@ pub(super) fn render_footer(
 }
 
 /// Bảng phím của tab Phím tắt.
-const KEYS: [(&str, &[(&str, &str)]); 4] = [
+const KEYS: [(&str, &[(&str, &str)]); 6] = [
     (
-        "Lịch tháng",
+        "Màn hình chính (mọi khung)",
+        &[
+            ("Tab", "khung sau"),
+            ("Shift+Tab", "khung trước"),
+            ("Home, .", "về hôm nay"),
+            ("Chuột", "click vào một khung để khung đó active"),
+            ("q", "thoát"),
+        ],
+    ),
+    (
+        "Lịch tháng (khi active)",
         &[
             ("← →", "ngày trước / ngày sau"),
             ("↑ ↓", "tuần trước / tuần sau"),
             ("Shift+↑ ↓", "tháng trước / tháng sau"),
             ("Shift+← →", "năm trước / năm sau"),
-            ("Home, .", "về hôm nay"),
             ("Chuột", "bấm nút, bấm ô ngày, cuộn để đổi tháng"),
-            ("Tab", "chuyển đến danh sách sự kiện"),
-            ("q, Esc", "thoát"),
+            ("Esc", "thoát"),
         ],
     ),
     (
-        "Sự kiện",
+        "Sự kiện (khi active)",
         &[
-            ("↑ ↓", "chọn sự kiện"),
+            ("↑ ↓, k j", "chọn sự kiện"),
+            ("PgUp PgDn", "nhảy một trang"),
             ("Enter, click", "mở Chi tiết sự kiện"),
-            ("Tab, Esc", "về lịch tháng"),
+            ("Esc", "về lịch tháng"),
             ("1-9", "mở link (trong Chi tiết sự kiện)"),
             ("y", "copy (trong Chi tiết sự kiện)"),
+        ],
+    ),
+    (
+        "Chi tiết ngày (khi active)",
+        &[
+            ("↑ ↓, k j", "cuộn 1 dòng"),
+            ("PgUp PgDn", "cuộn 1 trang"),
+            ("Esc", "về lịch tháng"),
         ],
     ),
     (
