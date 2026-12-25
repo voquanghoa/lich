@@ -363,27 +363,34 @@ impl App {
         }
     }
 
-    /// Khung `panel` có trên màn hình và nhận được khung active không.
+    /// Khung `panel` có trên màn hình không.
     /// Trước lần vẽ đầu tiên, app coi mọi khung là có trên màn hình.
-    fn shown(&self, panel: Panel) -> bool {
+    fn on_screen(&self, panel: Panel) -> bool {
         match panel {
             Panel::Grid => true,
-            Panel::Events => {
-                self.event_count() > 0 && (!self.drawn || self.events_area != Rect::default())
-            }
+            Panel::Events => !self.drawn || self.events_area != Rect::default(),
             Panel::Detail => !self.drawn || self.detail_area != Rect::default(),
         }
     }
 
-    /// Chuyển khung active `n` bước theo thứ tự của `Tab`, bỏ qua khung không nhận được.
+    /// `Tab` dừng ở khung `panel` không: khung phải có trên màn hình, và khung
+    /// Sự kiện phải có sự kiện.
+    fn tab_stop(&self, panel: Panel) -> bool {
+        self.on_screen(panel) && (panel != Panel::Events || self.event_count() > 0)
+    }
+
+    /// Chuyển khung active `n` bước (`1` hoặc `-1`) theo thứ tự của `Tab`,
+    /// bỏ qua khung mà `Tab` không dừng.
     fn cycle_panel(&mut self, n: i32) {
-        let panels: Vec<Panel> = Panel::ORDER
-            .into_iter()
-            .filter(|&p| self.shown(p))
-            .collect();
-        let at = panels.iter().position(|&p| p == self.active).unwrap_or(0);
-        let next = (at as i32 + n).rem_euclid(panels.len() as i32) as usize;
-        self.active = panels[next];
+        let order = Panel::ORDER;
+        let mut at = order.iter().position(|&p| p == self.active).unwrap_or(0);
+        for _ in 0..order.len() {
+            at = (at as i32 + n.signum()).rem_euclid(order.len() as i32) as usize;
+            if self.tab_stop(order[at]) {
+                break;
+            }
+        }
+        self.active = order[at];
     }
 
     /// Số sự kiện chọn được trong khung Sự kiện.
@@ -535,7 +542,7 @@ impl App {
             .into_iter()
             .find(|(area, _)| area.contains(pos))
             .map(|(_, panel)| panel);
-            if let Some(panel) = panel.filter(|&p| self.shown(p)) {
+            if let Some(panel) = panel.filter(|&p| self.on_screen(p)) {
                 self.active = panel;
             }
         }
@@ -735,7 +742,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     // Khung active không còn trên màn hình (cửa sổ đổi cỡ): lưới thành khung active.
     app.drawn = true;
-    if !app.shown(app.active) {
+    if !app.on_screen(app.active) {
         app.active = Panel::Grid;
     }
     render_footer(frame, app, &st, footer);
@@ -960,12 +967,12 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     let width = xs[7] - area.x + 1;
     let x0 = area.x;
     app.grid_area = Rect::new(x0, area.y, width, area.height);
-    // Viền ngoài là đường đôi, hoặc đường đậm có màu nổi bật khi lưới active.
-    // Đường kẻ bên trong là đường đơn.
+    // Viền ngoài là đường đôi có màu nổi bật khi lưới active, hoặc đường đậm
+    // màu nhạt khi không. Đường kẻ bên trong là đường đơn.
     let active = app.active == Panel::Grid;
     let edge = if active { st.special } else { st.border };
     let heavy = |c: char| match c {
-        _ if !active => c,
+        _ if active => c,
         '╔' => '┏',
         '╗' => '┓',
         '╚' => '┗',
@@ -1222,17 +1229,17 @@ fn render_events(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
     render_scrollbar(frame, st, area, focused, total, visible, scroll);
 }
 
-/// Khung có viền: viền đậm, màu nổi bật và tiêu đề in đậm khi khung active;
-/// viền đôi khi không.
+/// Khung có viền: viền đôi, màu nổi bật và tiêu đề in đậm khi khung active;
+/// viền đậm màu nhạt khi không.
 fn panel_block<'a>(st: &Styles, title: &'a str, active: bool) -> Block<'a> {
     let (border_type, border, title_style) = if active {
         (
-            BorderType::Thick,
+            BorderType::Double,
             st.special,
             st.title.add_modifier(Modifier::BOLD),
         )
     } else {
-        (BorderType::Double, st.border, st.title)
+        (BorderType::Thick, st.border, st.title)
     };
     Block::new()
         .borders(Borders::ALL)
@@ -1257,9 +1264,9 @@ fn render_scrollbar(
         return;
     }
     let (track, style) = if active {
-        ("┃", st.special)
+        ("║", st.special)
     } else {
-        ("║", st.border)
+        ("┃", st.border)
     };
     let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
         .begin_symbol(Some("▲"))
@@ -1661,11 +1668,11 @@ mod tests {
         let mut app = app();
         // Đủ cao để khung Chi tiết ngày (dưới lưới) hiện hết.
         let screen = draw(&mut app, 120, 60);
-        // Lưới là khung active: viền đậm. Chi tiết ngày giữ viền đôi.
-        assert!(screen.contains("┏ Lịch âm dương ━"));
+        // Lưới là khung active: viền đôi. Chi tiết ngày có viền đậm.
+        assert!(screen.contains("╔ Lịch âm dương ═"));
         assert!(screen.contains("Tháng 12/2026"));
         assert!(screen.contains(" Hôm nay "));
-        assert!(screen.contains("╔ Chi tiết ngày ═"));
+        assert!(screen.contains("┏ Chi tiết ngày ━"));
         assert!(screen.contains("Ngày Kỷ Tỵ"));
         // 21/12/2026: Giờ tốt có chữ Hán, và phần mặt trăng.
         assert!(
@@ -1909,17 +1916,54 @@ END:VCALENDAR\r\n",
     }
 
     #[test]
-    fn active_panel_has_a_heavy_border_and_its_own_footer() {
+    fn a_click_anywhere_in_a_panel_makes_it_active() {
+        // Ngày không có sự kiện nào trong ngày hay sắp tới: khung Sự kiện trống
+        // nhưng click vẫn làm nó active.
+        let mut app = app();
+        for (width, height) in [(120, 40), (80, 44)] {
+            draw(&mut app, width, height);
+            for (area, panel) in [
+                (app.events_area, Panel::Events),
+                (app.detail_area, Panel::Detail),
+                (app.grid_area, Panel::Grid),
+            ] {
+                assert!(area != Rect::default(), "{panel:?}");
+                // Bốn góc, giữa và một điểm trên viền phải.
+                let points = [
+                    (area.x, area.y),
+                    (area.right() - 1, area.y),
+                    (area.x, area.bottom() - 1),
+                    (area.right() - 1, area.bottom() - 1),
+                    (area.x + area.width / 2, area.y + area.height / 2),
+                    (area.right() - 1, area.y + area.height / 2),
+                ];
+                for (x, y) in points {
+                    app.active = if panel == Panel::Grid {
+                        Panel::Detail
+                    } else {
+                        Panel::Grid
+                    };
+                    click_at(&mut app, x, y);
+                    assert_eq!(app.active, panel, "{width}×{height} ({x},{y})");
+                    assert!(app.popup.is_none());
+                    draw(&mut app, width, height);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn active_panel_has_a_double_border_and_its_own_footer() {
         let mut app = app_with_events();
         app.active = Panel::Events;
         let screen = draw(&mut app, 120, 40);
-        assert!(screen.contains("┏ Sự kiện ━") && screen.contains("╔ Lịch âm dương ═"));
-        assert!(screen.contains("╔ Chi tiết ngày ═"));
+        assert!(screen.contains("╔ Sự kiện ═") && screen.contains("┏ Lịch âm dương ━"));
+        assert!(screen.contains("┏ Chi tiết ngày ━"));
         assert!(screen.contains("↑↓ Chọn   Enter Mở   Tab Khung"));
         assert!(screen.contains(". Hôm nay"));
         app.active = Panel::Detail;
         let screen = draw(&mut app, 120, 40);
-        assert!(screen.contains("┏ Chi tiết ngày ━") && screen.contains("↑↓ Cuộn   Tab Khung"));
+        assert!(screen.contains("╔ Chi tiết ngày ═") && screen.contains("↑↓ Cuộn   Tab Khung"));
     }
 
     #[test]
@@ -2058,8 +2102,8 @@ END:VCALENDAR\r\n",
         // Hẹp: lưới, rồi Sự kiện, rồi Chi tiết ngày.
         let screen = draw(&mut app, 70, 45);
         let row = |name: &str| screen.lines().position(|l| l.contains(name)).unwrap();
-        assert!(row("Lịch âm dương") < row("╔ Sự kiện"));
-        assert!(row("╔ Sự kiện") < row("╔ Chi tiết ngày"));
+        assert!(row("Lịch âm dương") < row(" Sự kiện "));
+        assert!(row(" Sự kiện ") < row(" Chi tiết ngày "));
     }
 
     fn type_text(app: &mut App, text: &str) {
@@ -2301,7 +2345,7 @@ END:VCALENDAR\r\n",
                     .unwrap();
                 let right = lines
                     .iter()
-                    .rposition(|l| l.trim_end().ends_with("╝│"))
+                    .rposition(|l| l.trim_end().ends_with("╝│") || l.trim_end().ends_with("┛│"))
                     .unwrap();
                 assert_eq!(left, right, "cao {height}, ngày {date:?}\n{screen}");
             }
@@ -2320,7 +2364,7 @@ END:VCALENDAR\r\n",
                 let top = lines.iter().find(|l| l.contains("Lịch âm dương")).unwrap();
                 let inside: String = top.chars().skip(1).take(width as usize - 2).collect();
                 assert!(
-                    inside.starts_with('┏') && inside.ends_with('┓'),
+                    inside.starts_with('╔') && inside.ends_with('╗'),
                     "rộng {width}, cao {height}\n{screen}"
                 );
                 // Khung cuối cùng (bảng hoặc chi tiết) chạm đáy, ngay trên hàng nút.

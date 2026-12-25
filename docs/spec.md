@@ -144,10 +144,10 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 
 - Màn hình chính có 3 khung: lưới tháng, Sự kiện và Chi tiết ngày. Mỗi lần chỉ một khung active. Khung active nhận các phím riêng của khung.
 - Lưới là khung active khi app mở.
-- Khung active có viền đậm (`┏━┓┃`) màu nổi bật và tiêu đề in đậm. Các khung khác có viền đôi. Khi lưới active, hai đầu của đường kẻ bên trong lưới đổi thành `┠` `┨`, nên chỗ nối liền nét với viền.
+- Khung active có viền đôi (`╔═╗║`) màu nổi bật và tiêu đề in đậm. Các khung khác có viền đậm (`┏━┓┃`) màu nhạt. Hai đầu của đường kẻ bên trong lưới theo viền của lưới (`╟` `╢` hoặc `┠` `┨`), nên chỗ nối liền nét với viền.
 - `Tab` chuyển khung active theo thứ tự lưới → Sự kiện → Chi tiết ngày → lưới. `Shift+Tab` đi ngược lại. Thứ tự này giống nhau ở mọi bố cục. Mũi tên không chuyển khung.
 - `Tab` bỏ qua khung Sự kiện khi ngày được chọn không có sự kiện nào, và bỏ qua khung không có trên màn hình. Khi cửa sổ đổi cỡ và khung active không còn trên màn hình, lưới thành khung active.
-- Click vào một khung (kể cả nút hoặc ô bên trong nó) làm khung đó active. Con lăn cuộn khung dưới con trỏ và không đổi khung active.
+- Click vào bất kỳ chỗ nào của một khung (viền, chỗ trống, nút hoặc ô bên trong nó) làm khung đó active, kể cả khung Sự kiện khi nó trống. Con lăn cuộn khung dưới con trỏ và không đổi khung active.
 - `Esc` ở khung Sự kiện hoặc Chi tiết ngày đưa khung active về lưới. `Esc` ở lưới thoát app.
 - Khung Sự kiện và khung Chi tiết ngày có thanh cuộn trên viền phải khi nội dung dài hơn khung: `▲` ở trên, `▼` ở dưới, và con chạy `█` trên rãnh. Thanh cuộn có màu của viền. Ở khung Sự kiện, thanh cuộn tính theo dòng.
 

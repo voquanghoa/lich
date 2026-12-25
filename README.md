@@ -61,7 +61,7 @@ Trong chế độ tương tác:
 | `i` | Cài đặt, tab Giới thiệu |
 | `q` hoặc `Esc` | Đóng Cài đặt, hoặc thoát. `Esc` ở Sự kiện hoặc Chi tiết ngày đưa khung active về lịch tháng |
 
-Phím mũi tên chỉ có tác dụng trong khung active. Khung active có viền đậm. Trong Cài đặt, `Tab` / `Shift+Tab` chuyển tab.
+Phím mũi tên chỉ có tác dụng trong khung active. Khung active có viền đôi màu nổi bật; click vào một khung để khung đó active. Trong Cài đặt, `Tab` / `Shift+Tab` chuyển tab.
 
 Tab Phím tắt trong Cài đặt có danh sách đầy đủ của các phím.
 
