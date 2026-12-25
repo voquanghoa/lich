@@ -37,8 +37,6 @@ Với Rust, từ mã nguồn:
 cargo install --git https://github.com/voquanghoa/lich
 ```
 
-Cách này cần Rust 1.88 trở lên. `lich` không phát hành trên crates.io: đừng chạy `cargo install lich`, vì tên đó là của một package khác.
-
 ## Cách dùng
 
 | Lệnh | Kết quả |
