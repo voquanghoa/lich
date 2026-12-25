@@ -55,7 +55,7 @@ Trong chế độ tương tác:
 | `↑` `↓` `PgUp` `PgDn` | Sự kiện: chọn sự kiện; Chi tiết ngày: cuộn |
 | `Enter` | Sự kiện: mở chi tiết sự kiện |
 | `.` hoặc `Home` | Hôm nay |
-| `o` | Cài đặt, tab Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch |
+| `o` | Cài đặt, tab Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch, ngày ngoài tháng |
 | `c` | Cài đặt, tab Lịch: cấu hình lịch ICS |
 | `t` | Cài đặt, tab Theme |
 | `i` | Cài đặt, tab Giới thiệu |

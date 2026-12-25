@@ -154,6 +154,10 @@ Nếu lịch không có sự kiện nào trong một năm, năm đó không có 
 ### Lưới tháng
 
 - Tuần bắt đầu từ Thứ Hai (mặc định) hoặc Chủ nhật, theo tùy chọn.
+- Ngày ngoài tháng (tùy chọn, mặc định tắt):
+  - App chỉ điền các ô trống trong những tuần đang có. Ô nằm ngoài phạm vi 1900–2100 vẫn trống.
+  - Ô hiện đủ các mục như ô thường. Cả ô dùng màu chữ phụ (`hint`) của theme. Hôm nay vẫn giữ màu hôm nay.
+  - Rê chuột chỉ đảo màu ô. Click chọn ngày đó, và lưới chuyển sang tháng của ngày đó.
 - Mỗi ô ngày hiện các mục sau:
   - Ngày dương.
   - Ngày âm.
@@ -302,6 +306,7 @@ Khi màn hình Cài đặt hoặc hộp Chi tiết sự kiện mở, nó nhận 
 - Ngày đầu tuần: Thứ Hai (mặc định) hoặc Chủ nhật.
 - Hiện chữ Hán: bật hoặc tắt. Flag `--no-cjk` vẫn tắt chữ Hán cho một lần chạy.
 - Tự cập nhật lịch: bật hoặc tắt.
+- Hiện ngày ngoài tháng: bật hoặc tắt (mặc định tắt). `config.toml` lưu là `show_outside_days`.
 - App áp dụng thay đổi ngay và lưu vào `config.toml`.
 
 ### Tab Phím tắt
@@ -323,6 +328,7 @@ Khi màn hình Cài đặt hoặc hộp Chi tiết sự kiện mở, nó nhận 
   - `lich 202612`: in lưới tháng 12/2026.
   - `lich 20261221`: in lưới tháng và đánh dấu ngày đó. App in Chi tiết ngày của ngày đó dưới lưới, có cả mặt trăng và giờ hoàng đạo có chữ Hán.
   - `lich -p` hoặc `lich --print`: in tháng hiện tại.
+- Chế độ in cũng theo tùy chọn "Hiện ngày ngoài tháng". Khi không dùng mã ANSI, các ô ngoài tháng vẫn trống.
 - Chế độ in dùng các lịch đang bật và chỉ đọc từ cache hoặc bản nhúng. Nó không truy cập mạng.
 - Màu:
   - App dùng màu của theme đã lưu khi stdout là terminal.

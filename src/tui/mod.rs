@@ -33,7 +33,7 @@ pub use settings::Tab;
 
 use crate::calendars::{Calendars, UpdateResult};
 use crate::config::Config;
-use crate::lunar::{SolarDate, days_in_month, solar_to_lunar};
+use crate::lunar::{MAX_YEAR, MIN_YEAR, SolarDate, days_in_month, solar_to_lunar};
 use crate::nav;
 use crate::print::{PrintOptions, WeekStart};
 use crate::theme::{Pair, Theme};
@@ -1074,10 +1074,15 @@ fn render_grid(frame: &mut Frame, app: &mut App, st: &Styles, area: Rect) {
         );
     }
 
-    let offset = column(SolarDate::new(year, month, 1).weekday(), start);
-    for day in 1..=days_in_month(year, month) {
-        let date = SolarDate::new(year, month, day);
-        let index = offset + day as u16 - 1;
+    let first = SolarDate::new(year, month, 1);
+    let offset = column(first.weekday(), start);
+    for index in 0..weeks * 7 {
+        let date = SolarDate::from_jd(first.jd() + i64::from(index) - i64::from(offset));
+        if date.month != month
+            && !(app.opts.outside_days && (MIN_YEAR..=MAX_YEAR).contains(&date.year))
+        {
+            continue;
+        }
         let (row, col) = (index / 7, index % 7);
         let rect = Rect::new(
             xs[col as usize] + 1,
@@ -1099,7 +1104,11 @@ fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, da
     };
     let leap = if lunar.leap { "n" } else { "" };
     let lunar_text = format!("{}/{}{leap}{mark}", lunar.day, lunar.month);
-    let base = if app.calendars.is_day_off(date) {
+    // Ngày ngoài tháng dùng một màu nhạt cho cả ô; hôm nay vẫn giữ màu hôm nay.
+    let outside = date.month != app.selected.month;
+    let base = if outside {
+        st.hint
+    } else if app.calendars.is_day_off(date) {
         st.sunday
     } else {
         weekday_style(st, date.weekday())
@@ -1113,7 +1122,9 @@ fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, da
     } else {
         None
     };
-    let lunar_style = if !mark.is_empty() {
+    let lunar_style = if outside {
+        st.hint
+    } else if !mark.is_empty() {
         st.special
     } else if date.weekday() >= 5 {
         base
@@ -1122,6 +1133,7 @@ fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, da
     };
     let (day_style, lunar_style) = match cell_style {
         Some(_) => (Style::new().add_modifier(Modifier::BOLD), Style::new()),
+        None if outside => (st.hint, lunar_style),
         None => (base.add_modifier(Modifier::BOLD), lunar_style),
     };
 
@@ -1140,6 +1152,7 @@ fn render_day_cell(frame: &mut Frame, app: &mut App, st: &Styles, cell: Rect, da
     for colour in dots {
         let style = match cell_style {
             Some(_) => Style::new(),
+            None if outside => st.hint,
             None => Style::new().fg(colour.to_ratatui(app.opts.truecolor)),
         };
         first.push(Span::styled("•", style));
@@ -1360,6 +1373,7 @@ mod tests {
                 color: false,
                 cjk: true,
                 week_start: WeekStart::Monday,
+                outside_days: false,
                 today: SolarDate::new(2026, 12, 21),
                 theme: theme::load(theme::DEFAULT_THEME).unwrap(),
                 truecolor: true,
@@ -2208,6 +2222,23 @@ END:VCALENDAR\r\n",
         // Esc chỉ đóng form.
         press(&mut app, KeyCode::Esc, none);
         assert!(app.page.is_some());
+    }
+
+    #[test]
+    fn outside_days_are_off_by_default_and_a_click_changes_month() {
+        let mut app = app();
+        app.apply(Action::Select(SolarDate::new(2026, 12, 15)));
+        let next = Action::Select(SolarDate::new(2027, 1, 1));
+        draw(&mut app, 120, 40);
+        assert!(!app.hits.iter().any(|(_, a)| *a == next));
+
+        app.apply(Action::OpenSettings(Tab::Options));
+        app.apply(Action::OptionToggle(3));
+        app.apply(Action::CloseSettings);
+        assert!(app.config.show_outside_days());
+        draw(&mut app, 120, 40);
+        click(&mut app, next);
+        assert_eq!(app.selected, SolarDate::new(2027, 1, 1));
     }
 
     #[test]

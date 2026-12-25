@@ -118,6 +118,7 @@ fn main() -> ExitCode {
         } else {
             WeekStart::Monday
         },
+        outside_days: config.show_outside_days(),
         today,
         theme,
         truecolor: truecolor_supported(),

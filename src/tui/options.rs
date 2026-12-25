@@ -1,4 +1,4 @@
-//! Tab Tùy chọn (`o`): ngày đầu tuần, chữ Hán, tự cập nhật lịch.
+//! Tab Tùy chọn (`o`): ngày đầu tuần, chữ Hán, tự cập nhật lịch, ngày ngoài tháng.
 
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -10,7 +10,7 @@ use super::{Action, App, Styles};
 use crate::print::WeekStart;
 
 /// Số tùy chọn.
-pub(super) const COUNT: usize = 3;
+pub(super) const COUNT: usize = 4;
 
 /// Phím của tab Tùy chọn.
 pub(super) fn key(cursor: usize, key: KeyEvent) -> Option<Action> {
@@ -51,6 +51,11 @@ impl App {
                     self.start_auto_updates();
                 }
             }
+            3 => {
+                let show = !self.opts.outside_days;
+                self.opts.outside_days = show;
+                let _ = self.config.set_show_outside_days(show);
+            }
             _ => {}
         }
     }
@@ -78,6 +83,10 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, st: &Styles, inner: Rect)
         (
             "Tự cập nhật lịch",
             check(app.config.auto_update()).to_string(),
+        ),
+        (
+            "Hiện ngày ngoài tháng",
+            check(app.opts.outside_days).to_string(),
         ),
     ];
 

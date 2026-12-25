@@ -239,6 +239,20 @@ impl Config {
             .unwrap_or(true)
     }
 
+    /// Hiện ngày ngoài tháng trên lưới tháng (mặc định: tắt).
+    pub fn show_outside_days(&self) -> bool {
+        self.doc
+            .get("show_outside_days")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+
+    pub fn set_show_outside_days(&mut self, show: bool) -> io::Result<()> {
+        self.refresh();
+        self.doc["show_outside_days"] = value(show);
+        self.save()
+    }
+
     pub fn set_week_starts_sunday(&mut self, sunday: bool) -> io::Result<()> {
         self.refresh();
         self.doc["week_start"] = value(if sunday { "sunday" } else { "monday" });

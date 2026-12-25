@@ -15,6 +15,10 @@ _Avoid_: ngày đang xem, ngày active, focus
 **Tháng hiển thị**:
 Tháng dương lịch chứa ngày được chọn. Lưới tháng luôn vẽ tháng này.
 
+**Ngày ngoài tháng**:
+Ngày của tháng trước hoặc tháng sau, nằm trong tuần đầu hoặc tuần cuối của lưới tháng. Nó không thuộc tháng hiển thị.
+_Avoid_: ngày liền kề, ngày thừa, ô mờ
+
 **Ngày âm**:
 Ngày theo âm lịch Việt Nam, tính theo thuật toán của Hồ Ngọc Đức.
 _Avoid_: ngày lunar
