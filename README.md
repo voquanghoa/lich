@@ -5,9 +5,13 @@
 - Lịch tháng với ngày âm, ngày lễ và sự kiện từ lịch ICS.
 - Chi tiết ngày: Can Chi (chữ Việt và chữ Hán), hoàng đạo/hắc đạo, Trực, Nhị thập bát tú, tiết khí, mặt trăng (pha trăng, tuổi trăng), giờ hoàng đạo, việc nên làm và việc kiêng.
 - Điều hướng bằng phím và chuột, 29 theme.
-- Ngày âm tính theo thuật toán của Hồ Ngọc Đức, cho các năm 1900–2100.
+- Ngày âm cho các năm 1900–2100.
+
+![Demo lich: di chuyển ngày, đi đến một ngày âm, xem sự kiện, đổi theme, thêm một lịch ICS](docs/images/demo.gif)
 
 ## Cài đặt
+
+> Ba cách cài đầu tiên chạy được từ bản release đầu tiên. Hiện tại, hãy cài từ mã nguồn.
 
 macOS và Linux, với Homebrew:
 
@@ -48,31 +52,38 @@ Trong chế độ tương tác:
 
 | Phím | Việc |
 | ---- | ---- |
-| `Tab` / `Shift+Tab` | Chuyển khung active: lịch tháng → Sự kiện → Chi tiết ngày |
-| `←` `→` `↑` `↓` | Lịch tháng: ngày trước, ngày sau, tuần trước, tuần sau |
-| `Shift+↑` `Shift+↓` | Lịch tháng: tháng trước, tháng sau |
-| `Shift+←` `Shift+→` | Lịch tháng: năm trước, năm sau |
-| `↑` `↓` `PgUp` `PgDn` | Sự kiện: chọn sự kiện; Chi tiết ngày: cuộn |
-| `Enter` | Sự kiện: mở chi tiết sự kiện |
-| `.` hoặc `Home` | Hôm nay |
-| `g` | Đi đến một ngày: ngày dương, ngày âm hoặc số ngày chênh lệch |
-| `o` | Cài đặt, tab Tùy chọn: ngày đầu tuần, chữ Hán, tự cập nhật lịch, ngày ngoài tháng |
-| `c` | Cài đặt, tab Lịch: cấu hình lịch ICS |
-| `t` | Cài đặt, tab Theme |
-| `i` | Cài đặt, tab Giới thiệu |
-| `q` hoặc `Esc` | Đóng Cài đặt, hoặc thoát. `Esc` ở Sự kiện hoặc Chi tiết ngày đưa khung active về lịch tháng |
+| `←` `→` `↑` `↓` | Ngày trước, ngày sau, tuần trước, tuần sau |
+| `Shift+↑` `Shift+↓` | Tháng trước, tháng sau |
+| `Shift+←` `Shift+→` | Năm trước, năm sau |
+| `Tab` | Chuyển khung: lịch tháng, Sự kiện, Chi tiết ngày |
+| `Enter` | Mở chi tiết sự kiện |
+| `.` | Hôm nay |
+| `g` | Đi đến một ngày dương, ngày âm hoặc số ngày chênh lệch |
+| `o` `c` `t` `i` | Cài đặt: Tùy chọn, Lịch, Theme, Giới thiệu |
+| `q` hoặc `Esc` | Đóng hoặc thoát |
 
-Phím mũi tên chỉ có tác dụng trong khung active. Khung active có viền đôi màu nổi bật; click vào một khung để khung đó active. Trong Cài đặt, `Tab` / `Shift+Tab` chuyển tab.
+Bạn cũng dùng được chuột. Trên Terminal.app của macOS, `Shift+↑` `Shift+↓` không hoạt động: hãy cuộn chuột trên lịch tháng.
 
-Tab Phím tắt trong Cài đặt có danh sách đầy đủ của các phím.
+## Lịch ICS
 
-## Lịch ICS và mạng
+Ngày lễ và sự kiện đến từ lịch ICS, định dạng lịch mà Google Calendar, Apple Calendar và Outlook đều hỗ trợ. App chỉ đọc lịch.
 
-App đọc ngày lễ và sự kiện từ lịch ICS. Trong chế độ tương tác, app tải lịch trong nền, nhiều nhất một lần mỗi ngày. Chế độ in không truy cập mạng. Xem [docs/network.md](docs/network.md).
+App có sẵn hai lịch:
 
-## File cấu hình
+- **Ngày nghỉ ở Việt Nam** (2020–2100). Đây **không** phải thông báo chính thức và **không** có ngày nghỉ bù.
+- **Thiên văn**: sự kiện thiên văn (tạm dùng để thử nghiệm).
 
-App lưu cài đặt và lịch người dùng trong `config.toml`. Tab Giới thiệu hiện đường dẫn của file này. Bạn có thể sửa file bằng tay, kể cả khi `lich` đang mở: app đọc lại file ngay trước mỗi lần lưu, nên nó giữ những gì bạn đã sửa. App chỉ áp dụng các thay đổi bằng tay khi khởi động, vì vậy hãy mở lại `lich` sau khi sửa.
+Để thêm lịch của bạn, bấm `c` rồi `a`, và nhập tên, URL (`https://…`) hoặc đường dẫn file `.ics`, và màu.
+
+Với Google Calendar, URL là **Secret address in iCal format** trong phần **Integrate calendar** của cài đặt lịch. Đừng chia sẻ URL này: ai có nó đều đọc được lịch của bạn.
+
+Bạn có thể đăng ký lịch ngày nghỉ trong ứng dụng khác bằng URL:
+
+```text
+https://raw.githubusercontent.com/voquanghoa/lich/main/calendars/ngay-nghi-viet-nam.ics
+```
+
+App tải lịch nhiều nhất một lần mỗi ngày. Xem [docs/network.md](docs/network.md) để biết app truy cập những gì.
 
 ## Giấy phép
 
